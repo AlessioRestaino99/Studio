@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Activity, CalendarDays, ChevronRight, LayoutDashboard, LogOut, Moon, PanelLeftClose, PanelLeftOpen, Plus, Settings as SettingsIcon, ShieldCheck, Sun, Users, UserRoundPlus } from 'lucide-react';
+import { Activity, CalendarDays, ChevronRight, Database, LayoutDashboard, LogOut, Moon, PanelLeftClose, PanelLeftOpen, Plus, Settings as SettingsIcon, ShieldCheck, Sun, Users, UserRoundPlus } from 'lucide-react';
 import '@fontsource/inter/latin-400.css';
 import '@fontsource/inter/latin-500.css';
 import '@fontsource/inter/latin-600.css';
@@ -25,16 +25,16 @@ function Login({ setup, authenticated }: { setup: boolean; authenticated: () => 
   const [confirm, setConfirm] = useState('');
   const login = useMutation({
     mutationFn: async () => {
-      if (setup && password !== confirm) throw new Error('Le password non coincidono.');
+      if (setup && password !== confirm) throw new Error('I due valori non coincidono.');
       return api(`/auth/${setup ? 'setup' : 'login'}`, 'POST', { password });
     }, onSuccess: authenticated,
   });
   return <main className="login-screen"><div className="login-card card stack">
     <div className="brand"><span className="logo"><Activity size={21} /></span><span>Studio<small>GESTIONALE ODONTOIATRICO</small></span></div>
-    <div><h1>{setup ? 'Configura Studio' : 'Accedi a Studio'}</h1><p className="muted">{setup ? 'Crea la password locale dell’operatore per iniziare.' : 'Inserisci la password per aprire il tuo spazio di lavoro.'}</p></div>
+    <div><h1>{setup ? 'Configura Studio' : 'Accedi a Studio'}</h1><p className="muted">{setup ? 'Usa un PIN di 6 cifre o una password di almeno 12 caratteri.' : 'Inserisci il PIN o la password di questo database.'}</p></div>
     <form className="stack" onSubmit={event => { event.preventDefault(); login.mutate(); }}>
-      <Field label={setup ? 'Password (almeno 12 caratteri)' : 'Password'}><input autoFocus type="password" required minLength={setup ? 12 : undefined} maxLength={256} autoComplete={setup ? 'new-password' : 'current-password'} value={password} onChange={event => setPassword(event.target.value)} /></Field>
-      {setup && <Field label="Conferma password"><input type="password" required minLength={12} maxLength={256} autoComplete="new-password" value={confirm} onChange={event => setConfirm(event.target.value)} /></Field>}
+      <Field label="PIN o password"><input autoFocus type="password" required maxLength={256} autoComplete={setup ? 'new-password' : 'current-password'} value={password} onChange={event => setPassword(event.target.value)} /></Field>
+      {setup && <Field label="Conferma PIN o password"><input type="password" required maxLength={256} autoComplete="new-password" value={confirm} onChange={event => setConfirm(event.target.value)} /></Field>}
       {login.error && <ErrorBox error={login.error} />}<Button type="submit" variant="primary" disabled={login.isPending}>{setup ? 'Configura e accedi' : 'Accedi'}</Button>
     </form>
     <small className="inline muted"><ShieldCheck size={16} /> Accesso locale · Nessun servizio cloud</small>
@@ -66,6 +66,7 @@ function Workspace({ settings, signedOut }: { settings: Settings; signedOut: () 
     onSuccess: data => cache.setQueryData(['settings'], data), onError: error => toast(error.message, true),
   });
   const logout = useMutation({ mutationFn: () => api('/auth/logout', 'POST'), onSuccess: signedOut, onError: error => toast(error.message, true) });
+  const chooseDatabase = useMutation({ mutationFn: () => api('/desktop/choose', 'POST'), onError: error => toast(error.message, true) });
   const breadcrumb = links.find(([url]) => location.pathname.startsWith(url))?.[1] || 'Dashboard';
   return <div className={`workspace ${compact ? 'compact' : ''}`}>
     <aside className="sidebar">
@@ -73,6 +74,7 @@ function Workspace({ settings, signedOut }: { settings: Settings; signedOut: () 
       <Button className="collapse" variant="ghost" aria-label={compact ? 'Espandi menu' : 'Comprimi menu'} title={compact ? 'Espandi menu' : 'Comprimi menu'} onClick={() => setCompact(!compact)}>{compact ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</Button>
       <nav aria-label="Navigazione principale">{links.map(([url, label, Icon]) => <NavLink key={url} to={url} title={label}><Icon size={19} /><span>{label}</span></NavLink>)}</nav>
       <div className="sidebar-bottom">
+        {settings.desktop && <Button variant="ghost" title={`Cambia database · ${settings.databaseName}`} aria-label="Cambia database" disabled={chooseDatabase.isPending} onClick={() => chooseDatabase.mutate()}><Database size={18} /><span>Cambia database</span></Button>}
         <span className="local-state" title="Applicazione locale"><span className="status-dot" /> <span>{online ? 'In locale' : 'In locale · offline'}</span></span>
         <Button variant="ghost" title="Cambia tema" aria-label="Cambia tema" onClick={() => theme.mutate()} disabled={theme.isPending}>{settings.theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}<span>{settings.theme === 'light' ? 'Tema scuro' : 'Tema chiaro'}</span></Button>
         <div className="operator"><span className="avatar">{settings.operator.slice(0, 2).toUpperCase()}</span><strong>{settings.operator}</strong></div>

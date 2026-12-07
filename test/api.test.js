@@ -51,6 +51,7 @@ test('anagrafica, ricerca, duplicati, note, archiviazione e ripristino', async t
   await f.request('PUT', `/patients/${patient.id}`, { ...patient, firstName: 'Adriana', email: 'demo@example.invalid' });
   const list = (await f.request('GET', '/patients?q=ADRIANA')).json();
   assert.equal(list.items[0].email, 'demo@example.invalid');
+  await f.request('PUT', `/patients/${patient.id}`, { ...patient, firstName: 'Ada', baseUpdated: patient.updated }, 412);
   await f.request('POST', `/patients/${patient.id}/notes`, { body: 'Nota fittizia' }, 201);
   assert.equal((await f.request('GET', `/patients/${patient.id}/notes`)).json()[0].author, 'Operatore');
   await f.request('PATCH', `/patients/${patient.id}/status`, { status: 'archived' });
@@ -151,4 +152,30 @@ test('ripristino di un backup 1.0 conserva le rilevazioni e inizializza i commen
   const restored = (await target.request('GET', chart)).json().teeth[0];
   assert.equal(restored.conditions[0].condition, 'healthy');
   assert.equal(restored.comment, '');
+});
+test('PIN con zero iniziale, cambio credenziale e blocco persistente dei tentativi', async t => {
+  const f = await fixture(t);
+  await f.request('POST', '/auth/setup', { password: '12345' }, 400);
+  await f.request('POST', '/auth/setup', { password: '012345' }, 201);
+  await f.request('POST', '/auth/change', { current: '012345', replacement: '654321' }, 204);
+  await f.request('GET', '/settings');
+  await f.request('POST', '/auth/logout', {}, 204);
+  for (let attempt = 0; attempt < 8; attempt++) {
+    await f.request('POST', '/auth/login', { password: '012345' }, 401);
+  }
+  await f.restart();
+  await f.request('POST', '/auth/login', { password: '654321' }, 429);
+});
+test('selezione di file SQLite distinti e rifiuto di un file di altra applicazione', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'studio-db-test-'));
+  const primary = await createApp({ directory, databaseFile: join(directory, 'Primo.sqlite'), staticFiles: false });
+  const secondary = await createApp({ directory, databaseFile: join(directory, 'Secondo.sqlite'), staticFiles: false });
+  t.after(async () => { await primary.close(); await secondary.close(); rmSync(directory, { recursive: true, force: true }); });
+  assert.equal((await primary.inject({ method: 'POST', url: '/api/auth/setup', payload: { password: '012345' } })).statusCode, 201);
+  assert.equal((await secondary.inject('/api/auth')).json().setup, true);
+  const unrelated = join(directory, 'altro.sqlite');
+  const other = new Database(unrelated);
+  other.exec('CREATE TABLE other_data(id INTEGER)');
+  other.close();
+  await assert.rejects(createApp({ directory, databaseFile: unrelated }), /non è un database Studio/);
 });

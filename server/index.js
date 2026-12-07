@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createApp } from './app.js';
 
@@ -7,13 +7,31 @@ if (existsSync(config)) process.loadEnvFile(config);
 if (process.platform !== 'win32') process.umask(0o077);
 const desktop = process.env.STUDIO_DESKTOP === '1';
 const app = await createApp();
-for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => app.close());
+const work = process.env.STUDIO_DATA || './data';
+const stopFile = join(work, 'studio-stop.txt');
+const portFile = join(work, 'studio-port.txt');
+let stopTimer;
+let closing = false;
+async function close() {
+  if (closing) return;
+  closing = true;
+  clearInterval(stopTimer);
+  if (desktop) {
+    rmSync(stopFile, { force: true });
+    rmSync(portFile, { force: true });
+  }
+  await app.close();
+}
+for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, close);
 try {
   const address = await app.listen({ host: desktop ? '127.0.0.1' : process.env.STUDIO_HOST || '127.0.0.1', port: Number(process.env.STUDIO_PORT || (desktop ? 0 : 3000)) });
-  if (desktop) writeFileSync(join(process.env.STUDIO_DATA || './data', 'studio-port.txt'), new URL(address).port, { mode: 0o600 });
+  if (desktop) {
+    writeFileSync(portFile, new URL(address).port, { mode: 0o600 });
+    stopTimer = setInterval(() => { if (existsSync(stopFile)) void close(); }, 250).unref();
+  }
   console.log(`Studio in ascolto su ${address}`);
 } catch (error) {
-  await app.close();
+  await close();
   console.error(error.message);
   process.exitCode = 1;
 }

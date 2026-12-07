@@ -6,7 +6,11 @@ const optional = (max = 150) => z.string().trim().max(max).default('');
 const required = (max = 120) => z.string().trim().min(1).max(max);
 const clock = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
 const date = z.iso.date();
-export const credentials = z.object({ password: z.string().min(12).max(256) });
+export const accessSecret = z.string().max(256).refine(
+  value => /^\d{6}$/.test(value) || value.length >= 12,
+  'Inserisci un PIN di 6 cifre o una password di almeno 12 caratteri.',
+);
+export const credentials = z.object({ password: accessSecret });
 export const id = z.uuid();
 export const patientInput = z.object({
   firstName: required(), lastName: required(),
@@ -17,6 +21,7 @@ export const patientInput = z.object({
   city: optional(), postalCode: optional(5).refine(s => !s || /^\d{5}$/.test(s)),
   province: optional(2).transform(s => s.toUpperCase()), notes: optional(10000),
   status: z.enum(['active', 'archived']).default('active'), allowDuplicate: z.boolean().default(false),
+  baseUpdated: z.iso.datetime().optional(),
 });
 export const appointmentInput = z.object({
   patientId: id, typeId: id, start: z.iso.datetime({ offset: true }), end: z.iso.datetime({ offset: true }),

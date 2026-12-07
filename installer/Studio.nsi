@@ -52,6 +52,7 @@ Section "Studio"
   WriteUninstaller "$INSTDIR\Disinstalla.exe"
   CreateDirectory "$SMPROGRAMS\Studio"
   CreateShortcut "$SMPROGRAMS\Studio\Studio.lnk" "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$INSTDIR\Avvia-Studio.ps1"' "$INSTDIR\StudioServer.exe" 0
+  CreateShortcut "$SMPROGRAMS\Studio\Scegli database.lnk" "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$INSTDIR\Avvia-Studio.ps1" -Choose'
   CreateShortcut "$SMPROGRAMS\Studio\Arresta Studio.lnk" "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$INSTDIR\Avvia-Studio.ps1" -Stop'
   CreateShortcut "$SMPROGRAMS\Studio\Disinstalla Studio.lnk" "$INSTDIR\Disinstalla.exe"
   WriteRegStr HKCU "Software\StudioOdontoiatrico" "InstallDir" "$INSTDIR"
@@ -70,6 +71,7 @@ Section "Uninstall"
   Abort
   remove_files:
   Delete "$SMPROGRAMS\Studio\Studio.lnk"
+  Delete "$SMPROGRAMS\Studio\Scegli database.lnk"
   Delete "$SMPROGRAMS\Studio\Arresta Studio.lnk"
   Delete "$SMPROGRAMS\Studio\Disinstalla Studio.lnk"
   RMDir "$SMPROGRAMS\Studio"

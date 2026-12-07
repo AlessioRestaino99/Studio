@@ -3,8 +3,9 @@ import cookie from '@fastify/cookie';
 import { argon2id, argon2Verify } from 'hash-wasm';
 import { and, asc, desc, eq, gt, isNull, lt, ne } from 'drizzle-orm';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
 import { createReadStream, existsSync, readdirSync } from 'node:fs';
-import { extname, resolve } from 'node:path';
+import { basename, extname, resolve } from 'node:path';
 import { DateTime } from 'luxon';
 import { z } from 'zod';
 import * as schema from './db.js';
@@ -12,7 +13,7 @@ import * as input from './validation.js';
 import { autoBackup, makeBackup, restoreBackup } from './backup.js';
 import { zone } from '../shared/domain.js';
 
-const { users, sessions, patients, notes, types, appointments, odontograms, versions, teeth, conditions, surfaces, audit, settings } = schema;
+const { users, sessions, loginAttempts, patients, notes, types, appointments, odontograms, versions, teeth, conditions, surfaces, audit, settings } = schema;
 const now = () => new Date().toISOString();
 const digest = value => createHash('sha256').update(value).digest('hex');
 const fail = (statusCode, message) => { throw Object.assign(new Error(message), { statusCode }); };
@@ -20,6 +21,7 @@ const gone = status => ['cancelled', 'absent'].includes(status);
 
 export async function createApp({
   directory = process.env.STUDIO_DATA || './data',
+  databaseFile = process.env.STUDIO_DB_FILE,
   secure = process.env.STUDIO_HTTPS === '1',
   sessionMinutes = Number(process.env.STUDIO_SESSION_MINUTES || 30),
   backupKey = process.env.STUDIO_BACKUP_KEY,
@@ -28,11 +30,13 @@ export async function createApp({
 } = {}) {
   directory = resolve(directory);
   if (!Number.isFinite(sessionMinutes) || sessionMinutes < 1 || sessionMinutes > 1440) throw new Error('Timeout sessione non valido');
-  const store = schema.openDatabase(directory);
+  const store = schema.openDatabase(directory, databaseFile);
   const { db } = store;
   const app = Fastify({ bodyLimit: 2 * 1024 * 1024, logger: { level: 'error' } });
   await app.register(cookie);
   const config = () => JSON.parse(db.select().from(settings).where(eq(settings.id, 'studio')).get().value);
+  const launcher = resolve('Avvia-Studio.ps1');
+  const desktop = process.platform === 'win32' && process.env.STUDIO_DESKTOP === '1' && existsSync(launcher);
   const log = (userId, action, subject = null, tx = db) => tx.insert(audit).values({ id: randomUUID(), userId, action, subject, created: now() }).run();
   const getPatient = patientId => db.select().from(patients).where(eq(patients.id, patientId)).get() ?? fail(404, 'Paziente non trovato');
   const getAppointment = appointmentId => db.select().from(appointments).where(and(eq(appointments.id, appointmentId), isNull(appointments.deleted))).get() ?? fail(404, 'Appuntamento non trovato');
@@ -44,10 +48,24 @@ export async function createApp({
     db.insert(sessions).values({ id: digest(token), userId, expires: Date.now() + sessionMinutes * 60000 }).run();
     reply.setCookie('studio_session', token, cookieOptions);
   };
-  let loginFailures = [];
   let loginRunning = false;
   let backupRunning = false;
   const backupPass = z.string().min(12).max(256);
+  const hashSecret = password => argon2id({
+    password, salt: randomBytes(16), parallelism: 1, iterations: 3,
+    memorySize: 65536, hashLength: 32, outputType: 'encoded',
+  });
+  function checkLoginLimit() {
+    db.delete(loginAttempts).where(lt(loginAttempts.created, Date.now() - 600000)).run();
+    if (loginRunning || db.select({ id: loginAttempts.id }).from(loginAttempts).limit(8).all().length >= 8) {
+      fail(429, 'Troppi tentativi. Riprova tra qualche minuto.');
+    }
+  }
+  function badLogin() {
+    db.insert(loginAttempts).values({ id: randomUUID(), created: Date.now() }).run();
+    log(null, 'auth.failed');
+    fail(401, 'PIN o password non validi');
+  }
   app.decorateRequest('userId', null);
   app.addHook('onRequest', async (request, reply) => {
     const host = request.headers.host || '';
@@ -88,10 +106,7 @@ export async function createApp({
     if (db.select().from(users).get() || loginRunning) fail(409, 'Configurazione già avviata');
     loginRunning = true;
     try {
-      const encoded = await argon2id({
-        password, salt: randomBytes(16), parallelism: 1, iterations: 3,
-        memorySize: 65536, hashLength: 32, outputType: 'encoded',
-      });
+      const encoded = await hashSecret(password);
       const id = randomUUID();
       db.transaction(tx => {
         if (tx.select().from(users).get()) fail(409, 'Configurazione già completata');
@@ -104,18 +119,13 @@ export async function createApp({
   });
   app.post('/api/auth/login', async (request, reply) => {
     const { password } = input.credentials.parse(request.body);
-    loginFailures = loginFailures.filter(time => time > Date.now() - 600000);
-    if (loginRunning || loginFailures.length >= 8) fail(429, 'Troppi tentativi. Riprova tra qualche minuto.');
+    checkLoginLimit();
     loginRunning = true;
     try {
       const user = db.select().from(users).get();
-      if (!user || !await argon2Verify({ hash: user.password, password })) {
-        loginFailures.push(Date.now());
-        log(null, 'auth.failed');
-        fail(401, 'Password non valida');
-      }
+      if (!user || !await argon2Verify({ hash: user.password, password })) badLogin();
       if (db.select().from(users).where(and(eq(users.id, user.id), eq(users.password, user.password))).get() === undefined) fail(401, 'Ripeti l’accesso');
-      loginFailures = [];
+      db.delete(loginAttempts).run();
       newSession(user.id, reply);
       log(user.id, 'auth.login');
       return { authenticated: true };
@@ -125,6 +135,26 @@ export async function createApp({
     db.delete(sessions).where(eq(sessions.id, digest(request.cookies.studio_session))).run();
     log(request.userId, 'auth.logout');
     return reply.clearCookie('studio_session', cookieOptions).code(204).send();
+  });
+  app.post('/api/auth/change', async (request, reply) => {
+    const { current, replacement } = z.object({ current: input.accessSecret, replacement: input.accessSecret }).parse(request.body);
+    checkLoginLimit();
+    loginRunning = true;
+    try {
+      const user = db.select().from(users).where(eq(users.id, request.userId)).get();
+      if (!user || !await argon2Verify({ hash: user.password, password: current })) badLogin();
+      const password = await hashSecret(replacement);
+      db.transaction(tx => {
+        if (!tx.update(users).set({ password }).where(and(eq(users.id, user.id), eq(users.password, user.password))).run().changes) {
+          fail(409, 'Credenziale modificata in un’altra sessione');
+        }
+        tx.delete(sessions).where(eq(sessions.userId, user.id)).run();
+        tx.delete(loginAttempts).run();
+        log(user.id, 'auth.change', null, tx);
+      });
+      newSession(user.id, reply);
+      return reply.code(204).send();
+    } finally { loginRunning = false; }
   });
 
   const appointmentRows = (filter) => db.select({
@@ -159,8 +189,9 @@ export async function createApp({
     return { ...patient, ...visits(rows), appointments: rows };
   });
   function savePatient(request, existing) {
-    const { allowDuplicate, ...data } = input.patientInput.parse(request.body);
+    const { allowDuplicate, baseUpdated, ...data } = input.patientInput.parse(request.body);
     return db.transaction(tx => {
+      if (baseUpdated && existing?.updated !== baseUpdated) fail(412, 'La scheda è stata aggiornata altrove. Riaprila prima di riprovare.');
       const duplicate = tx.select().from(patients).all().find(patient => patient.id !== existing?.id && (
         (data.taxCode && data.taxCode === patient.taxCode) ||
         (data.firstName.toLowerCase() === patient.firstName.toLowerCase() &&
@@ -168,7 +199,8 @@ export async function createApp({
           (!data.birthDate || !patient.birthDate || data.birthDate === patient.birthDate))
       ));
       if (duplicate && !allowDuplicate) fail(409, 'Possibile duplicato: controlla l’anagrafica prima di confermare.');
-      const current = { ...data, id: existing?.id ?? randomUUID(), fictional: existing?.fictional ?? 0, created: existing?.created ?? now(), updated: now() };
+      const updated = new Date(Math.max(Date.now(), existing ? Date.parse(existing.updated) + 1 : 0)).toISOString();
+      const current = { ...data, id: existing?.id ?? randomUUID(), fictional: existing?.fictional ?? 0, created: existing?.created ?? now(), updated };
       if (existing) tx.update(patients).set(current).where(eq(patients.id, current.id)).run();
       else tx.insert(patients).values(current).run();
       log(request.userId, existing ? 'patient.update' : 'patient.create', current.id, tx);
@@ -181,7 +213,8 @@ export async function createApp({
     const patient = getPatient(param(request));
     const { status } = z.object({ status: z.enum(['active', 'archived']) }).parse(request.body);
     db.transaction(tx => {
-      tx.update(patients).set({ status, updated: now() }).where(eq(patients.id, patient.id)).run();
+      const updated = new Date(Math.max(Date.now(), Date.parse(patient.updated) + 1)).toISOString();
+      tx.update(patients).set({ status, updated }).where(eq(patients.id, patient.id)).run();
       log(request.userId, `patient.${status}`, patient.id, tx);
     });
     return getPatient(patient.id);
@@ -324,7 +357,7 @@ export async function createApp({
       return { version: revision, teeth: readChart(revision), history, toothDates: chartDates(history, revision) };
     });
   });
-  app.get('/api/settings', async () => ({ ...config(), automaticAvailable: Boolean(backupKey && backupKey.length >= 12) }));
+  app.get('/api/settings', async () => ({ ...config(), desktop, databaseName: basename(store.file), automaticAvailable: Boolean(backupKey && backupKey.length >= 12) }));
   app.put('/api/settings', async request => {
     const value = input.settingsInput.parse(request.body);
     if (value.autoBackup && !(backupKey && backupKey.length >= 12)) fail(400, 'Configura STUDIO_BACKUP_KEY per abilitare i backup automatici');
@@ -332,7 +365,20 @@ export async function createApp({
       tx.update(settings).set({ value: JSON.stringify(value) }).where(eq(settings.id, 'studio')).run();
       log(request.userId, 'settings.update', null, tx);
     });
-    return { ...value, automaticAvailable: Boolean(backupKey && backupKey.length >= 12) };
+    return { ...value, desktop, databaseName: basename(store.file), automaticAvailable: Boolean(backupKey && backupKey.length >= 12) };
+  });
+  app.post('/api/desktop/choose', async (_request, reply) => {
+    if (!desktop) fail(404, 'Selettore desktop non disponibile');
+    const powershell = resolve(process.env.SystemRoot || 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe');
+    const child = spawn(powershell, ['-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', launcher, '-Choose'], {
+      windowsHide: true, detached: true, stdio: 'ignore',
+    });
+    await new Promise((resolve, reject) => {
+      child.once('spawn', resolve);
+      child.once('error', reject);
+    });
+    child.unref();
+    return reply.code(204).send();
   });
   app.post('/api/backup', async (request, reply) => {
     const { password } = z.object({ password: backupPass }).parse(request.body);

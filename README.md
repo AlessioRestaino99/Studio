@@ -12,7 +12,7 @@ npm run build
 npm start
 ```
 
-In alternativa, `npm run setup` combina installazione e build. Apri **http://127.0.0.1:3000**. Al primo avvio, crea una password locale di almeno 12 caratteri. Lo studio esiste da subito, senza pazienti dimostrativi.
+In alternativa, `npm run setup` combina installazione e build. Apri **http://127.0.0.1:3000**. Al primo avvio, crea un PIN di 6 cifre o una password di almeno 12 caratteri. Lo studio esiste da subito, senza pazienti dimostrativi.
 
 Per lo sviluppo: `npm run dev`, poi apri **http://127.0.0.1:5173**. Vite inoltra `/api` a Fastify. Per configurare porta, host, durata della sessione o cartella dei dati copia `.env.example` in `.env`. Avvia i comandi dalla radice del progetto. Il file predefinito è `data/studio.sqlite`; SQLite mantiene anche file WAL e SHM durante il funzionamento.
 
@@ -26,9 +26,9 @@ Apri **http://127.0.0.1:3000**. Il database persiste nel volume `studio-data`. `
 
 ### Installer Windows
 
-Su **Windows 10 o 11 x64**, apri `Studio-Setup-1.1.0-x64.exe` e poi cerca **Studio** nel menu Start. L'installer non richiede Node.js, npm, un browser dedicato o diritti di amministratore. Il server parte sul loopback e apre il browser predefinito. Il collegamento **Arresta Studio** termina il server locale; chiudere solo la scheda del browser non lo arresta.
+Su **Windows 10 o 11 x64**, apri `Studio-Setup-1.2.0-x64.exe` e poi cerca **Studio** nel menu Start. L'installer non richiede Node.js, npm o diritti di amministratore. Studio usa Microsoft Edge in modalità app o, se Edge non è disponibile, Google Chrome nella stessa modalità. La finestra ha un profilo separato e non mostra schede o barra degli indirizzi. Il collegamento **Arresta Studio** termina il server locale; chiudere la finestra non lo arresta.
 
-Il database si trova in `%LOCALAPPDATA%\Studio\Dati\studio.sqlite`, fuori dalla cartella d'installazione. Aggiornamenti e disinstallazione mantengono questa cartella. Per trasferire dati da un altro computer, esporta lì un backup cifrato, configura l'operatore sulla nuova installazione e importa il backup dalle Impostazioni. Dopo il ripristino accedi con la password precedente. Le copie cifrate di Studio 1.0 restano importabili.
+Il database predefinito si trova in `%LOCALAPPDATA%\Studio\Dati\studio.sqlite`, fuori dalla cartella d'installazione. **Cambia database** nella barra laterale o **Scegli database** nel menu Start permettono di riaprire un file recente, scegliere un database Studio esistente oppure crearne uno nuovo. Studio riapre l'ultimo file utilizzato e mantiene distinti accessi, dati e backup automatici dei database. Chiudi le modifiche in corso prima di cambiare database. Aggiornamenti e disinstallazione mantengono i dati. Per trasferire dati da un altro computer, esporta un backup cifrato e ripristinalo in un database Studio. Dopo il ripristino usa la credenziale del database ripristinato. Le copie cifrate di Studio 1.0 e 1.1 restano importabili.
 
 Per abilitare i backup automatici, puoi creare `%LOCALAPPDATA%\Studio\studio.env` con una riga `STUDIO_BACKUP_KEY=...`; limita l'accesso a quel file e riavvia Studio. Lo stesso file può fissare `STUDIO_PORT` se vuoi usare una porta costante.
 
@@ -36,7 +36,7 @@ Per riprodurre l'installer: installa NSIS 3 e rendi disponibili `makensis` e `ta
 
 ## Flussi principali
 
-- **Pazienti:** crea una scheda con nome e cognome, ricerca per nome o recapito, modifica, archivia e ripristina. Le note riportano operatore e data.
+- **Pazienti:** crea una scheda con nome e cognome, ricerca per nome o recapito, modifica, archivia e ripristina. Le modifiche valide dell'anagrafica esistente vengono salvate automaticamente dopo una breve pausa; lo stato del salvataggio appare nel pannello. Note e revisioni cliniche si registrano con i rispettivi comandi.
 - **Agenda:** fai clic su uno slot libero o trascina per selezionare un intervallo. Trascina un appuntamento esistente per spostarlo o usa il bordo per cambiarne la durata. Dal dettaglio puoi annullare una visita liberando lo slot e conservandola nello storico, oppure eliminarla dall'agenda e dalla scheda. Le sovrapposizioni sono respinte dal server. Gli orari in Impostazioni controllano la fascia visibile.
 - **Scheda paziente:** il tab **Appuntamenti** distingue lo storico delle visite completate dalle altre voci. **Commenti** contiene annotazioni testuali con data, ora e autore.
 - **Odontogramma:** dalla scheda paziente scegli un dente, seleziona le superfici coronali nel pannello e aggiungi la condizione. Puoi registrare un commento anche su un dente senza una condizione. **Salva modifiche** crea una revisione immutabile. Per rettificare, modifica o rimuovi una condizione e salva: la revisione precedente resta consultabile. La selezione di una revisione storica abilita il confronto in sola lettura. **Esporta PDF** apre la stampa del browser; scegli **Salva come PDF**.
@@ -74,7 +74,7 @@ Per ripetere il collaudo nel browser, esegui `npx playwright install chromium` u
 
 Consulta [Privacy e trattamento dei dati in Studio](PRIVACY.md) per il funzionamento locale, i criteri di conservazione e un modello di informativa da personalizzare per i pazienti.
 
-L'MVP ha un account operatore locale. La password è protetta con Argon2id e le sessioni usano cookie HttpOnly, SameSite Strict e timeout per inattività (30 minuti di default). L'audit registra gli accessi e le principali modifiche cliniche, ma non è un registro immutabile per soggetti con accesso al file SQLite. Il nome operatore è configurabile e non certifica l'identità di chi usa un account condiviso.
+L'MVP ha un account operatore locale per database. PIN e password sono protetti con Argon2id; i tentativi errati sono limitati anche dopo un riavvio. La credenziale si cambia dalle Impostazioni. Il PIN di 6 cifre protegge l'accesso nell'interfaccia, ma non cifra il file SQLite ed è meno resistente di una password se qualcuno ottiene il file. I backup cifrati richiedono una password separata di almeno 12 caratteri. Le sessioni usano cookie HttpOnly, SameSite Strict e timeout per inattività (30 minuti di default). L'audit registra gli accessi e le principali modifiche cliniche, ma non è un registro immutabile per soggetti con accesso al file SQLite. Il nome operatore è configurabile e non certifica l'identità di chi usa un account condiviso.
 
 Il database attivo e i file WAL/SHM non sono cifrati dall'app. Usa cifratura integrale del disco (per esempio LUKS, FileVault o BitLocker), un account OS dedicato e permessi restrittivi sulla cartella dei dati. Blocca la postazione quando è incustodita. Non condividere la cartella dei dati, non usare profili browser condivisi e conserva i PDF esportati come documenti sanitari. Per un eventuale uso su rete protetta, servono HTTPS e revisione della configurazione; `STUDIO_HTTPS=1` abilita il flag Secure del cookie e presuppone che il traffico raggiunga il browser tramite HTTPS. Se usi un proxy HTTPS con un dominio, imposta `STUDIO_ALLOWED_HOST` all'esatto valore dell'header `Host` inoltrato (includi la porta, se presente).
 

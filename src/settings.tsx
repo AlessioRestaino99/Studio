@@ -5,6 +5,29 @@ import { Download, HardDrive, Save } from 'lucide-react';
 import { api, download, rome, type AppointmentType, type Settings } from './api';
 import { Button, Confirm, ErrorBox, Field, Loading, useToast } from './components/ui';
 
+function AccessSettings() {
+  const [current, setCurrent] = useState('');
+  const [replacement, setReplacement] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const toast = useToast();
+  const change = useMutation({
+    mutationFn: () => {
+      if (replacement !== confirm) throw new Error('I due valori non coincidono.');
+      return api('/auth/change', 'POST', { current, replacement });
+    },
+    onSuccess: () => { setCurrent(''); setReplacement(''); setConfirm(''); toast('Credenziale aggiornata'); },
+  });
+  return <form className="card stack" onSubmit={event => { event.preventDefault(); change.mutate(); }}>
+    <h2>Accesso al database</h2>
+    <p className="muted">Usa un PIN di 6 cifre o una password di almeno 12 caratteri. Verranno chiuse le altre sessioni.</p>
+    <Field label="PIN o password attuale"><input type="password" autoComplete="current-password" required maxLength={256} value={current} onChange={event => setCurrent(event.target.value)} /></Field>
+    <Field label="Nuovo PIN o password"><input type="password" autoComplete="new-password" required maxLength={256} value={replacement} onChange={event => setReplacement(event.target.value)} /></Field>
+    <Field label="Conferma nuovo PIN o password"><input type="password" autoComplete="new-password" required maxLength={256} value={confirm} onChange={event => setConfirm(event.target.value)} /></Field>
+    {change.error && <ErrorBox error={change.error} />}
+    <Button type="submit" disabled={change.isPending}>Cambia credenziale</Button>
+  </form>;
+}
+
 function TypeRow({ type, save }: { type?: AppointmentType; save: (name: string, type?: AppointmentType, archive?: boolean) => Promise<void> }) {
   const [name, setName] = useState(type?.name ?? '');
   const [pending, setPending] = useState(false);
@@ -78,6 +101,7 @@ export function SettingsPage({ settings, restored }: { settings: Settings; resto
         {save.error && <ErrorBox error={save.error} />}<div><Button variant="primary" type="submit" disabled={save.isPending}><Save size={16} /> Salva impostazioni</Button></div>
       </form>
       <div className="stack">
+        <AccessSettings />
         <section className="card stack"><h2><HardDrive size={19} /> Backup ed esportazione dati</h2><p className="muted">Esporta una copia cifrata del database completo. Il ripristino sostituisce i dati e termina le sessioni attive.</p>
           <Field label="Password del backup (almeno 12 caratteri)"><input type="password" autoComplete="new-password" value={password} maxLength={256} onChange={event => setPassword(event.target.value)} /></Field>
           <Button disabled={password.length < 12 || backup.isPending} onClick={() => backup.mutate('export')}><Download size={16} /> Esporta dati cifrati</Button>
@@ -85,7 +109,7 @@ export function SettingsPage({ settings, restored }: { settings: Settings; resto
           <Button disabled={!file || password.length < 12 || backup.isPending} variant="danger" onClick={() => setConfirm(true)}>Ripristina backup</Button>
           {backup.error && <ErrorBox error={backup.error} />}
         </section>
-        <section className="card"><h2>Informazioni</h2><p>Studio · Gestionale odontoiatrico locale · Versione 1.1</p><p className="muted">Fuso orario: Europe/Rome. I dati sono conservati nel database SQLite dello studio.</p></section>
+        <section className="card"><h2>Informazioni</h2><p>Studio · Gestionale odontoiatrico locale · Versione 1.2</p><p className="muted">Fuso orario: Europe/Rome. Database attivo: {settings.databaseName}.</p></section>
       </div>
     </div>
     <section className="card stack settings-types"><h2>Tipologie di appuntamento</h2>{types.isPending && <Loading />}{types.error && <ErrorBox error={types.error} />}<TypeRow save={saveType} />{types.data?.map(type => <TypeRow key={`${type.id}:${type.name}:${type.archived}`} type={type} save={saveType} />)}</section>

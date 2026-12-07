@@ -40,7 +40,7 @@ export function restoreBackup(store, directory, password, encrypted) {
       const current = store.sqlite.pragma('user_version', { simple: true });
       if (snapshot.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok' ||
           snapshot.prepare('PRAGMA foreign_key_check').all().length ||
-          (version !== current && !(version === 1 && current === 2))) {
+          ![1, 2, 3].includes(version) || version > current) {
         throw new Error('Database incompatibile');
       }
     } finally {
@@ -51,7 +51,7 @@ export function restoreBackup(store, directory, password, encrypted) {
     sqlite.prepare('ATTACH DATABASE ? AS snapshot').run(target);
     try {
       sqlite.exec('BEGIN IMMEDIATE');
-      sqlite.exec('DELETE FROM sessions');
+      sqlite.exec('DELETE FROM sessions; DELETE FROM login_attempts');
       for (const table of [...tables].reverse()) sqlite.exec(`DELETE FROM main.${table}`);
       for (const table of tables) {
         const columns = table === 'teeth' && version === 1 ? "id, versionId, fdi, ''" : '*';

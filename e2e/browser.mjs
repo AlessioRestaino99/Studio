@@ -14,14 +14,14 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 const errors = [];
 page.on('pageerror', error => errors.push(error.stack ?? error.message));
 page.setDefaultTimeout(8000);
-const password = 'Password di collaudo browser 2026';
+const password = '047315';
 const backupPassword = 'Password backup browser 2026';
 try {
   const state = await page.request.get(`${address}/api/auth`);
   assert.equal((await state.json()).setup, true, 'Il test richiede un database nuovo e isolato');
   await page.goto(address);
-  await page.getByLabel('Password (almeno 12 caratteri)').fill(password);
-  await page.getByLabel('Conferma password').fill(password);
+  await page.getByLabel('PIN o password', { exact: true }).fill(password);
+  await page.getByLabel('Conferma PIN o password').fill(password);
   await page.getByRole('button', { name: 'Configura e accedi' }).click();
   await page.getByRole('heading', { name: 'Dashboard', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Nuovo paziente', exact: true }).click();
@@ -31,8 +31,12 @@ try {
   await page.getByRole('link', { name: /Ada Fittizia/ }).click();
   await page.getByRole('heading', { name: 'Ada Fittizia', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Modifica paziente', exact: true }).click();
+  const automatic = page.waitForResponse(response => response.request().method() === 'PUT' && /\/api\/patients\/[^/]+$/.test(response.url()), { timeout: 8000 });
   await page.getByLabel('Telefono').fill('0123456789');
-  await page.getByRole('button', { name: 'Salva paziente' }).click();
+  assert.equal((await automatic).status(), 200);
+  await page.getByText('Modifiche salvate', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Chiudi scheda', exact: true }).click();
+  await page.reload();
   await page.getByText('0123456789').first().waitFor();
   await page.getByRole('button', { name: 'Nuovo appuntamento', exact: true }).last().click();
   await page.getByLabel('Ora di inizio').fill('10:00');
@@ -108,11 +112,11 @@ try {
   await page.getByRole('button', { name: 'Ripristina backup' }).click();
   await page.getByRole('button', { name: 'Ripristina database' }).click();
   await page.getByRole('heading', { name: 'Accedi a Studio' }).waitFor();
-  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByLabel('PIN o password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Accedi', exact: true }).click();
   await page.getByRole('heading', { name: 'Impostazioni' }).waitFor();
   assert.deepEqual(errors, []);
-  console.log('Browser: accesso, ricerca, prenotazione da slot, trascinamento, annullamento, eliminazione, storico visite, commenti, odontogramma, PDF, backup e ripristino verificati.');
+  console.log('Browser: accesso con PIN, autosalvataggio dopo ricarica, agenda, storico visite, commenti, odontogramma, PDF, backup e ripristino verificati.');
 } finally {
   await browser.close();
   if (app) await app.close();

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -12,28 +12,78 @@ const fields = [
   ['taxCode', 'Codice fiscale', 'text'], ['phone', 'Telefono', 'tel'], ['email', 'E-mail', 'email'],
   ['address', 'Indirizzo', 'text'], ['city', 'Città', 'text'], ['postalCode', 'CAP', 'text'], ['province', 'Provincia', 'text'],
 ] as const;
-type PatientFormValue = Pick<Patient, typeof fields[number][0] | 'sex' | 'notes' | 'status'> & { allowDuplicate?: boolean };
+type PatientFormValue = Pick<Patient, typeof fields[number][0] | 'sex' | 'notes' | 'status'>;
+type SavePatient = { value: PatientFormValue; allowDuplicate?: boolean };
+function patientSignature(value: PatientFormValue) {
+  return JSON.stringify([...fields.map(([name]) => value[name] ?? ''), value.sex ?? '', value.notes ?? '']);
+}
 export function PatientForm({ patient, onClose, onSaved }: { patient?: Patient; onClose: () => void; onSaved?: (value: Patient) => void }) {
-  const { register, handleSubmit } = useForm<PatientFormValue>({ defaultValues: patient ?? { status: 'active' } });
+  const { register, handleSubmit, watch, getValues } = useForm<PatientFormValue>({ defaultValues: patient ?? { status: 'active' } });
   const [duplicate, setDuplicate] = useState<PatientFormValue>();
+  const [discard, setDiscard] = useState(false);
+  const [saved, setSaved] = useState(patient ? patientSignature(patient) : '');
+  const form = useRef<HTMLFormElement>(null);
+  const baseUpdated = useRef(patient?.updated);
+  const attempted = useRef('');
+  const closeAfterSave = useRef(false);
   const cache = useQueryClient();
   const toast = useToast();
+  const signature = patientSignature(watch());
+  const dirty = Boolean(patient && signature !== saved);
   const save = useMutation({
-    mutationFn: (value: PatientFormValue) => api<Patient>(patient ? `/patients/${patient.id}` : '/patients', patient ? 'PUT' : 'POST', value),
-    onSuccess: value => { void cache.invalidateQueries(); toast('Anagrafica salvata'); onClose(); onSaved?.(value); },
-    onError: (error, value) => { if (error instanceof ApiError && error.status === 409 && !value.allowDuplicate) setDuplicate(value); },
+    mutationFn: ({ value, allowDuplicate }: SavePatient) => {
+      attempted.current = patientSignature(value);
+      return api<Patient>(patient ? `/patients/${patient.id}` : '/patients', patient ? 'PUT' : 'POST', {
+        ...value, allowDuplicate, baseUpdated: baseUpdated.current,
+      });
+    },
+    onSuccess: (value, submission) => {
+      void cache.invalidateQueries();
+      baseUpdated.current = value.updated;
+      setSaved(patientSignature(submission.value));
+      if (!patient || (closeAfterSave.current && patientSignature(getValues()) === attempted.current)) {
+        toast('Anagrafica salvata'); onClose(); onSaved?.(value);
+      }
+    },
+    onError: (error, submission) => {
+      closeAfterSave.current = false;
+      if (error instanceof ApiError && error.status === 409 && !submission.allowDuplicate) setDuplicate(submission.value);
+    },
   });
-  return <Drawer title={patient ? 'Modifica paziente' : 'Nuovo paziente'} description="Nome e cognome sono obbligatori." onClose={onClose}>
-    <form className="stack" onSubmit={handleSubmit(value => save.mutate(value))}>
+  const conflict = save.error instanceof ApiError && save.error.status === 412;
+  useEffect(() => {
+    if (!dirty || save.isPending || duplicate || discard || conflict || attempted.current === signature) return;
+    const timeout = window.setTimeout(() => {
+      if (form.current?.checkValidity()) save.mutate({ value: getValues() });
+    }, 750);
+    return () => window.clearTimeout(timeout);
+  }, [dirty, signature, save.isPending, duplicate, discard, conflict, save.mutate, getValues]);
+  useEffect(() => {
+    if (!dirty && !save.isPending) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty, save.isPending]);
+  function close() {
+    if (!dirty && !save.isPending) { onClose(); return; }
+    if (save.isPending) { closeAfterSave.current = true; return; }
+    if (save.error || !form.current?.reportValidity()) { setDiscard(true); return; }
+    closeAfterSave.current = true;
+    void handleSubmit(value => save.mutate({ value }))();
+  }
+  return <Drawer title={patient ? 'Modifica paziente' : 'Nuovo paziente'} description={patient ? 'Le modifiche valide vengono salvate automaticamente.' : 'Nome e cognome sono obbligatori.'} onClose={close}>
+    <form className="stack" ref={form} onSubmit={handleSubmit(value => save.mutate({ value }))}>
       <div className="form-grid">{fields.map(([name, label, type]) =>
         <Field key={name} label={label}><input type={type} required={name === 'firstName' || name === 'lastName'} maxLength={name === 'postalCode' ? 5 : name === 'province' ? 2 : name === 'taxCode' ? 16 : 120} {...register(name)} /></Field>)}
         <Field label="Sesso"><select {...register('sex')}><option value="">Non specificato</option><option value="F">Femminile</option><option value="M">Maschile</option><option value="X">Altro</option></select></Field>
       </div>
       <Field label="Note generali"><textarea rows={4} {...register('notes')} /></Field>
       {save.error && <ErrorBox error={save.error} />}
-      <div className="actions"><Button onClick={onClose}>Annulla</Button><Button type="submit" variant="primary" disabled={save.isPending}>Salva paziente</Button></div>
+      {patient && <p className="muted" role="status">{save.isPending ? 'Salvataggio…' : dirty ? 'Modifiche da salvare' : 'Modifiche salvate'}</p>}
+      <div className="actions"><Button onClick={close}>{patient ? 'Chiudi scheda' : 'Annulla'}</Button><Button type="submit" variant="primary" disabled={save.isPending || (Boolean(patient) && (!dirty || conflict))}>{patient ? 'Salva ora' : 'Salva paziente'}</Button></div>
     </form>
-    {duplicate && <Confirm title="Possibile duplicato" description="Esiste un paziente con dati simili. Vuoi salvare comunque?" action="Salva comunque" onClose={() => setDuplicate(undefined)} onConfirm={() => { save.mutate({ ...duplicate, allowDuplicate: true }); setDuplicate(undefined); }} />}
+    {duplicate && <Confirm title="Possibile duplicato" description="Esiste un paziente con dati simili. Vuoi salvare comunque?" action="Salva comunque" onClose={() => setDuplicate(undefined)} onConfirm={() => { save.mutate({ value: duplicate, allowDuplicate: true }); setDuplicate(undefined); }} />}
+    {discard && <Confirm title="Uscire senza salvare?" description="Le modifiche non registrate andranno perse." action="Esci senza salvare" onClose={() => setDiscard(false)} onConfirm={onClose} />}
   </Drawer>;
 }
 export function PatientSearch({ selected, onSelect, global = false }: { selected?: Pick<Patient, 'firstName' | 'lastName'>; onSelect: (patient: Patient) => void; global?: boolean }) {
