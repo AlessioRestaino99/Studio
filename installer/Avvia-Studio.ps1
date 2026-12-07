@@ -174,9 +174,10 @@ try {
     if (-not $browser) { throw 'Installa Microsoft Edge o Google Chrome per aprire la finestra Studio.' }
     [void](New-Item -ItemType Directory -Force -Path $defaultData)
     $recent = @(Read-Json $recentPath | Where-Object { $_ -is [string] -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -Unique -First 8)
-    $database = if ($Choose -or -not $recent.Count) {
+    $database = if ($Choose) {
         Select-Database @($recent + $defaultDb | Select-Object -Unique)
-    } else { $recent[0] }
+    } elseif ($recent.Count) { $recent[0] }
+    else { $defaultDb }
     if (-not $database) { exit 0 }
     $database = [IO.Path]::GetFullPath($database)
 

@@ -2,10 +2,9 @@ import { lazy, Suspense, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDownUp, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
-import { age, api, date, stamp, type Chart, type OpenAppointment, type OpenPatient, type Patient } from './api';
+import { age, api, date, stamp, type OpenAppointment, type OpenPatient, type Patient } from './api';
 import { AppointmentList } from './agenda';
 import { Avatar, Badge, Button, Confirm, Empty, ErrorBox, Field, Loading, useToast } from './components/ui';
-import { dentalConditions } from '../shared/domain.js';
 
 const Odontogram = lazy(() => import('./odontogram').then(module => ({ default: module.Odontogram })));
 
@@ -65,36 +64,32 @@ function Notes({ patient }: { patient: Patient }) {
     {notes.data?.length ? notes.data.map(note => <article className="note" key={note.id}><strong>{note.author}</strong><small>{stamp(note.created)}</small><p>{note.body}</p></article>) : notes.data && <Empty title="Nessuna annotazione" />}
   </section>;
 }
-const tabs = ['Panoramica', 'Odontogramma', 'Appuntamenti', 'Commenti'];
+const tabs = ['Panoramica', 'Appuntamenti', 'Commenti'];
 export function PatientDetails({ open, appointment }: { open: OpenPatient; appointment: OpenAppointment }) {
   const { id } = useParams();
   const [tab, setTab] = useState('Panoramica');
   const query = useQuery({ queryKey: ['patient', id], queryFn: () => api<Patient & { appointments: Parameters<typeof AppointmentList>[0]['items'] }>(`/patients/${id}`) });
-  const chart = useQuery({ queryKey: ['odontogram', id], queryFn: () => api<Chart>(`/patients/${id}/odontogram`), enabled: tab === 'Panoramica' });
   if (query.isPending) return <Loading />;
   if (query.error) return <ErrorBox error={query.error} />;
   const patient = query.data;
   const completed = patient.appointments.filter(item => item.status === 'completed').reverse();
   const remaining = patient.appointments.filter(item => item.status !== 'completed');
-  const counts = Object.entries(dentalConditions).map(([id, [label]]) => [label, chart.data?.teeth.flatMap(tooth => tooth.conditions).filter(condition => condition.condition === id).length ?? 0] as const).filter(([, count]) => count);
   return <>
     <div className="card patient-hero">
-      <Avatar patient={patient} /><div><p className="eyebrow">SCHEDA PAZIENTE {patient.fictional ? '· DATI FITTIZI' : ''}</p>
-        <h1>{patient.firstName} {patient.lastName}</h1><p>{[patient.birthDate && `${age(patient.birthDate)} anni`, patient.phone, patient.email].filter(Boolean).join(' · ') || 'Recapiti non registrati'}</p><small title={patient.id}>Codice: {patient.id}</small></div>
+      <Avatar patient={patient} /><div className="patient-identity">
+        <h1>{patient.firstName} {patient.lastName}</h1><small>{[patient.fictional && 'Dati fittizi', patient.birthDate && `${age(patient.birthDate)} anni`, patient.phone, patient.email].filter(Boolean).join(' · ') || 'Recapiti non registrati'}</small></div>
       <div className="hero-actions"><Badge status={patient.status} /><Button onClick={() => open(patient)}>Modifica paziente</Button><Button variant="primary" disabled={patient.status === 'archived'} onClick={() => appointment(undefined, patient)}><Plus size={16} /> Nuovo appuntamento</Button></div>
       <div className="hero-visits"><span>Ultima visita <b>{date(patient.lastVisit)}</b></span><span>Prossimo appuntamento <b>{patient.nextVisit ? stamp(patient.nextVisit) : '—'}</b></span></div>
     </div>
     <nav className="tabs" aria-label="Sezioni scheda paziente">{tabs.map(name => <Button key={name} variant="ghost" aria-current={tab === name ? 'page' : undefined} onClick={() => setTab(name)}>{name}</Button>)}</nav>
-    {tab === 'Panoramica' && <div className="dashboard-grid">
-      <section className="card stack"><h2>Informazioni anagrafiche</h2><dl className="details-grid">{[
+    <div hidden={tab !== 'Panoramica'} className="patient-overview">
+      <Suspense fallback={<Loading />}><Odontogram key={patient.id} patient={patient} /></Suspense>
+      <details className="card patient-details"><summary>Informazioni anagrafiche</summary><dl className="details-grid">{[
         ['Data di nascita', date(patient.birthDate)], ['Sesso', patient.sex], ['Codice fiscale', patient.taxCode],
         ['Telefono', patient.phone], ['E-mail', patient.email], ['Indirizzo', [patient.address, patient.postalCode, patient.city, patient.province].filter(Boolean).join(', ')],
-        ['Note generali', patient.notes], ['Registrazione', date(patient.created)],
-      ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}</dl></section>
-      <div className="stack"><section className="card"><h2>Riepilogo dentale</h2>{chart.error && <ErrorBox error={chart.error} />}{chart.isPending && <Loading />}{chart.data && <><p className="muted">Ultimo aggiornamento: {chart.data.version ? stamp(chart.data.version.created) : '—'}</p>{counts.length ? <ul>{counts.map(([label, count]) => <li key={label}>{label}: {count}</li>)}</ul> : <p>Nessuna condizione registrata.</p>}</>}<Button onClick={() => setTab('Odontogramma')}>Apri odontogramma</Button></section>
-        <section className="card"><h2>Ultime visite effettuate</h2><AppointmentList items={completed.slice(0, 4)} open={appointment} dates /><Button variant="ghost" onClick={() => setTab('Appuntamenti')}>Apri storico appuntamenti</Button></section></div>
-    </div>}
-    {tab === 'Odontogramma' && <Suspense fallback={<Loading />}><Odontogram key={patient.id} patient={patient} /></Suspense>}
+        ['Note generali', patient.notes], ['Registrazione', date(patient.created)], ['Codice paziente', patient.id],
+      ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}</dl></details>
+    </div>
     {tab === 'Appuntamenti' && <div className="stack">
       <section className="card"><div className="section-title"><h2>Storico appuntamenti effettuati</h2><span className="muted">{completed.length} completati</span></div><AppointmentList items={completed} open={appointment} dates /></section>
       <section className="card"><div className="section-title"><h2>Altri appuntamenti</h2><span className="muted">Prenotazioni, annullamenti e visite in corso</span></div><AppointmentList items={remaining} open={appointment} dates /></section>

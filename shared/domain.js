@@ -16,6 +16,13 @@ export const dentalConditions = {
   sealant: ['Sigillatura', '#0891b2', 'S'],
 };
 export const phases = { observed: 'Osservato', planned: 'Pianificato', performed: 'Effettuato' };
+export function incompatibleConditions(items) {
+  const current = items.filter(item => item.phase !== 'planned');
+  const absent = current.filter(item => ['missing', 'extracted', 'impacted', 'unerupted'].includes(item.condition));
+  return absent.length > 1 ||
+    (absent.length > 0 && current.some(item => ['healthy', 'decay', 'filling', 'sealant'].includes(item.condition))) ||
+    (current.some(item => item.condition === 'healthy') && current.some(item => ['decay', 'fracture', 'root'].includes(item.condition)));
+}
 export const validFdi = fdi => Number.isInteger(fdi) && Math.floor(fdi / 10) >= 1 && Math.floor(fdi / 10) <= 8 && fdi % 10 >= 1 && fdi % 10 <= (fdi < 50 ? 8 : 5);
 export const upper = fdi => [1, 2, 5, 6].includes(Math.floor(fdi / 10));
 export const posterior = fdi => fdi % 10 >= 4;

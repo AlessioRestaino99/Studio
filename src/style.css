@@ -116,13 +116,21 @@ th .button { padding-inline:0; color:inherit; }
 td { font-size:13px; }
 .row-menu summary { color:var(--accent); }
 .pagination { display:flex; justify-content:flex-end; align-items:center; gap:8px; padding-top:12px; color:var(--muted); }
-.patient-hero { display:flex; align-items:center; flex-wrap:wrap; gap:14px; }
-.patient-hero>.avatar { width:56px; height:56px; font-size:20px; }
+.patient-hero { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; padding:11px 14px; }
+.patient-hero>.avatar { width:39px; height:39px; font-size:15px; }
+.patient-identity { min-width:0; }
+.patient-identity h1 { font-size:clamp(20px,2.1vw,27px); }
+.patient-identity small { overflow-wrap:anywhere; }
 .hero-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-left:auto; }
-.hero-visits { width:100%; display:flex; gap:18px; border-top:1px solid var(--border); padding-top:9px; color:var(--muted); }
+.hero-visits { width:100%; display:flex; gap:15px; padding-left:51px; color:var(--muted); font-size:11px; }
 .hero-visits b { color:var(--text); margin-left:4px; }
 .tabs { display:flex; overflow:auto; gap:8px; margin:14px 0; }
 .tabs [aria-current=page] { background:var(--tint); color:var(--accent); }
+.patient-overview { display:grid; gap:10px; }
+.patient-overview[hidden] { display:none; }
+.patient-details { padding:10px 14px; }
+.patient-details summary { font-weight:600; }
+.patient-details .details-grid { margin-top:10px; }
 .details-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 .details-grid dt { color:var(--muted); }
 .details-grid dd,.note p,.condition-row p { white-space:pre-wrap; overflow-wrap:anywhere; }
@@ -166,6 +174,18 @@ td { font-size:13px; }
 .apple-calendar .calendar-event[data-status=cancelled] strong { text-decoration:line-through; }
 .apple-calendar .calendar-event:focus-visible { outline-offset:-2px; }
 .chart-toolbar { align-items:end; }
+.chart-heading { margin-bottom:5px; }
+.chart-heading .inline { justify-content:flex-end; }
+.chart-save-state { font-size:11px; color:var(--muted); }
+.chart-phase-legend { display:flex; flex-wrap:wrap; align-items:center; gap:5px 13px; margin-bottom:8px; font-size:11px; }
+.chart-phase-legend span { display:inline-flex; align-items:center; gap:4px; color:var(--text); }
+.done { --phase-tone:#16803c; }
+.planned { --phase-tone:#b45309; }
+.observed { --phase-tone:#be2530; }
+:root[data-theme=dark] .done { --phase-tone:#4ade80; }
+:root[data-theme=dark] .planned { --phase-tone:#fdba74; }
+:root[data-theme=dark] .observed { --phase-tone:#fb7185; }
+.chart-phase-legend svg,.tooth-marks svg { color:var(--phase-tone,var(--muted)); }
 .chart-toolbar .check { padding:8px 0; }
 .chart-layout { display:flex; gap:12px; align-items:start; }
 .chart-scroll { flex:1; min-width:0; }
@@ -180,6 +200,11 @@ td { font-size:13px; }
 .tooth-cell.changed { background:var(--tint); border-bottom:2px dashed var(--accent); }
 .tooth-button { width:100%; border-radius:5px; padding:2px; color:var(--text); display:grid; justify-items:center; font-size:11px; }
 .tooth-button:hover,.tooth-button[aria-pressed=true] { background:var(--tint); box-shadow:inset 0 0 0 1px #0d9488; }
+.tooth-button[data-tone=done] { --tooth-tone:#16803c; }
+.tooth-button[data-tone=planned] { --tooth-tone:#d97706; }
+.tooth-button[data-tone=observed] { --tooth-tone:#dc2626; }
+.tooth-button[data-tone] { background:color-mix(in srgb,var(--tooth-tone) 10%,var(--surface)); --tooth-crown:color-mix(in srgb,var(--tooth-tone) 30%,var(--surface)); }
+.tooth-button[data-tone] .tooth-anatomy path[data-crown] { stroke:var(--tooth-tone); }
 .tooth-anatomy,.tooth-surfaces { display:block; width:100%; max-width:64px; overflow:visible; }
 .tooth-marks { min-height:15px; display:flex; gap:2px; justify-content:center; flex-wrap:wrap; }
 .tooth-panel { width:260px; flex:none; border:1px solid var(--border); padding:10px; border-radius:9px; }
@@ -222,7 +247,7 @@ td { font-size:13px; }
   .page-title { align-items:start; flex-direction:column; }
   .patient-hero { padding:10px; }
   .hero-actions { margin-left:0; }
-  .hero-visits { flex-wrap:wrap; gap:3px; }
+  .hero-visits { flex-wrap:wrap; gap:3px 8px; padding-left:0; }
 }
 @media print {
   .sidebar,.app-header,.tabs,.patient-hero,.odontogram .section-title .button,.chart-toolbar,.tooth-panel,.toast { display:none !important; }

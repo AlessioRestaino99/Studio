@@ -24,6 +24,7 @@ export const versions = table('odontogram_versions', 'id odontogramId number:i u
 export const teeth = table('teeth', 'id versionId fdi:i comment');
 export const conditions = table('tooth_conditions', 'id toothId condition phase notes observed');
 export const surfaces = table('tooth_condition_surfaces', 'conditionId surface');
+export const toothChanges = table('odontogram_tooth_changes', 'versionId fdi:i');
 export const audit = table('audit_logs', 'id userId action subject created');
 export const settings = table('app_settings', 'id value');
 
@@ -35,6 +36,35 @@ export const defaultTypes = [
   'Prima visita', 'Visita di controllo', 'Igiene dentale', 'Otturazione', 'Estrazione',
   'Endodonzia', 'Implantologia', 'Ortodonzia', 'Urgenza', 'Altro',
 ];
+
+export function backfillToothChanges(sqlite) {
+  sqlite.exec(`
+    WITH snapshots AS MATERIALIZED (
+      SELECT t.id, t.versionId, t.fdi, json_array(t.comment, (
+        SELECT json_group_array(payload) FROM (
+          SELECT json_array(c.condition, c.phase, c.notes, c.observed, (
+            SELECT group_concat(surface, '') FROM (
+              SELECT surface FROM tooth_condition_surfaces WHERE conditionId = c.id ORDER BY surface
+            )
+          )) AS payload FROM tooth_conditions c WHERE c.toothId = t.id ORDER BY payload
+        )
+      )) AS fingerprint FROM teeth t
+    )
+    INSERT INTO odontogram_tooth_changes(versionId, fdi)
+    SELECT newer.versionId, newer.fdi
+    FROM snapshots newer
+    JOIN odontogram_versions v ON v.id = newer.versionId
+    LEFT JOIN odontogram_versions previous ON previous.odontogramId = v.odontogramId AND previous.number = v.number - 1
+    LEFT JOIN snapshots older ON older.versionId = previous.id AND older.fdi = newer.fdi
+    WHERE older.id IS NULL OR older.fingerprint <> newer.fingerprint
+    UNION ALL
+    SELECT next.id, older.fdi
+    FROM snapshots older
+    JOIN odontogram_versions v ON v.id = older.versionId
+    JOIN odontogram_versions next ON next.odontogramId = v.odontogramId AND next.number = v.number + 1
+    WHERE NOT EXISTS (SELECT 1 FROM snapshots newer WHERE newer.versionId = next.id AND newer.fdi = older.fdi);
+  `);
+}
 
 export function openDatabase(directory, databaseFile) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -68,6 +98,7 @@ export function openDatabase(directory, databaseFile) {
         db.insert(settings).values({ id: 'studio', value: JSON.stringify(defaultSettings) }).run();
         db.insert(types).values(defaultTypes.map(name => ({ id: randomUUID(), name, archived: 0 }))).run();
       }
+      if (version === 4) backfillToothChanges(sqlite);
       sqlite.exec(`PRAGMA user_version=${version}; COMMIT`);
     } catch (error) {
       sqlite.exec('ROLLBACK');

@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:
 import Database from 'better-sqlite3';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, renameSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { backfillToothChanges } from './db.js';
 
 const magic = Buffer.from('STUDIO1\0');
 const keyFor = (password, salt) => scryptSync(password, salt, 32, { N: 32768, maxmem: 64 * 1024 * 1024 });
@@ -40,23 +41,26 @@ export function restoreBackup(store, directory, password, encrypted) {
       const current = store.sqlite.pragma('user_version', { simple: true });
       if (snapshot.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok' ||
           snapshot.prepare('PRAGMA foreign_key_check').all().length ||
-          ![1, 2, 3].includes(version) || version > current) {
+          ![1, 2, 3, 4].includes(version) || version > current) {
         throw new Error('Database incompatibile');
       }
     } finally {
       snapshot.close();
     }
     const tables = ['users', 'patients', 'patient_notes', 'appointment_types', 'appointments', 'odontograms', 'odontogram_versions', 'teeth', 'tooth_conditions', 'tooth_condition_surfaces', 'audit_logs', 'app_settings'];
+    if (version >= 4) tables.push('odontogram_tooth_changes');
     const sqlite = store.sqlite;
     sqlite.prepare('ATTACH DATABASE ? AS snapshot').run(target);
     try {
       sqlite.exec('BEGIN IMMEDIATE');
       sqlite.exec('DELETE FROM sessions; DELETE FROM login_attempts');
+      if (version < 4) sqlite.exec('DELETE FROM odontogram_tooth_changes');
       for (const table of [...tables].reverse()) sqlite.exec(`DELETE FROM main.${table}`);
       for (const table of tables) {
         const columns = table === 'teeth' && version === 1 ? "id, versionId, fdi, ''" : '*';
         sqlite.exec(`INSERT INTO main.${table} SELECT ${columns} FROM snapshot.${table}`);
       }
+      if (version < 4) backfillToothChanges(sqlite);
       sqlite.exec('COMMIT');
     } catch (error) {
       if (sqlite.inTransaction) sqlite.exec('ROLLBACK');

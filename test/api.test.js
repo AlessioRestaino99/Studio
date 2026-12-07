@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import Database from 'better-sqlite3';
 import { createApp } from '../server/app.js';
 
@@ -88,7 +89,10 @@ test('odontogramma: superfici, revisioni immutabili, rettifica e riavvio', async
   const condition = { condition: 'decay', phase: 'observed', observed: '2026-04-10', notes: 'Dato fittizio', surfaces: ['O','P'] };
   const first = { baseVersion: 0, teeth: [{ fdi: 16, conditions: [condition], comment: 'Commento fittizio' }, { fdi: 21, conditions: [], comment: 'Dente senza rilevazione' }] };
   await f.request('PUT', url, { baseVersion: 0, teeth: [{ fdi: 16, conditions: [{ ...condition, surfaces: ['I'] }] }] }, 400);
-  await f.request('PUT', url, first);
+  const saved = (await f.request('PUT', url, first)).json();
+  assert.equal(saved.toothDates[16], saved.version.created);
+  const unchanged = (await f.request('PUT', url, { ...first, baseVersion: 1 })).json();
+  assert.equal(unchanged.history.length, 1);
   await f.request('PUT', url, first, 409);
   await f.request('PUT', url, { baseVersion: 1, teeth: [] });
   await f.restart();
@@ -98,6 +102,7 @@ test('odontogramma: superfici, revisioni immutabili, rettifica e riavvio', async
   assert.equal(current.version.number, 2);
   assert.equal(current.history.length, 2);
   assert.deepEqual(current.teeth, []);
+  assert.equal(current.toothDates[16], current.version.created);
   const historic = (await f.request('GET', `${url}?version=1`)).json().teeth;
   assert.deepEqual(historic[0].conditions[0].surfaces, ['O','P']);
   assert.equal(historic[0].comment, 'Commento fittizio');
@@ -143,15 +148,17 @@ test('ripristino di un backup 1.0 conserva le rilevazioni e inizializza i commen
     { condition: 'healthy', phase: 'observed', observed: '2026-04-10', surfaces: [] },
   ] }] });
   const previous = new Database(join(source.directory, 'studio.sqlite'));
-  previous.exec('ALTER TABLE teeth DROP COLUMN comment; PRAGMA user_version=1;');
+  previous.exec('DROP TABLE odontogram_tooth_changes; ALTER TABLE teeth DROP COLUMN comment; PRAGMA user_version=1;');
   previous.prepare('UPDATE users SET password = ?').run('$argon2id$v=19$m=19456,t=2,p=1$YRR2k6W/gdF1w2xKjZLifQ$u1TZU1PbmEmUwD7MIEMbiQKRvjYREOiUCWqUtmAv9zA');
   previous.close();
   const encrypted = (await source.request('POST', '/backup', { password: backupPassword })).rawPayload;
   await target.request('POST', '/backup/restore', { data: encrypted.toString('base64'), confirmation: 'RIPRISTINA', password: backupPassword }, 204);
   await target.login();
-  const restored = (await target.request('GET', chart)).json().teeth[0];
+  const result = (await target.request('GET', chart)).json();
+  const restored = result.teeth[0];
   assert.equal(restored.conditions[0].condition, 'healthy');
   assert.equal(restored.comment, '');
+  assert.equal(result.toothDates[11], result.version.created);
 });
 test('PIN con zero iniziale, cambio credenziale e blocco persistente dei tentativi', async t => {
   const f = await fixture(t);
@@ -178,4 +185,18 @@ test('selezione di file SQLite distinti e rifiuto di un file di altra applicazio
   other.exec('CREATE TABLE other_data(id INTEGER)');
   other.close();
   await assert.rejects(createApp({ directory, databaseFile: unrelated }), /non è un database Studio/);
+});
+test('inizializzazione da installer crea il database senza sovrascriverlo durante un upgrade', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'studio-installer-default-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const initialize = () => execFileSync(process.execPath, ['server/index.js', '--initialize-default', directory]);
+  initialize();
+  const file = join(directory, 'studio.sqlite');
+  const installed = new Database(file, { fileMustExist: true });
+  try {
+    assert.equal(installed.pragma('user_version', { simple: true }), 4);
+    installed.prepare("UPDATE app_settings SET value = ? WHERE id = 'studio'").run('{"name":"Studio esistente"}');
+    initialize();
+    assert.equal(installed.prepare("SELECT value FROM app_settings WHERE id = 'studio'").get().value, '{"name":"Studio esistente"}');
+  } finally { installed.close(); }
 });

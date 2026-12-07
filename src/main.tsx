@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { createBrowserRouter, RouterProvider, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Activity, CalendarDays, ChevronRight, Database, LayoutDashboard, LogOut, Moon, PanelLeftClose, PanelLeftOpen, Plus, Settings as SettingsIcon, ShieldCheck, Sun, Users, UserRoundPlus } from 'lucide-react';
 import '@fontsource/inter/latin-400.css';
@@ -119,4 +119,5 @@ function App() {
   if (!settings.data) return <Loading />;
   return <Workspace settings={settings.data} signedOut={signedOut} />;
 }
-createRoot(document.getElementById('root')!).render(<QueryClientProvider client={queryClient}><ToastProvider><BrowserRouter><App /></BrowserRouter></ToastProvider></QueryClientProvider>);
+const router = createBrowserRouter([{ path: '*', element: <App /> }]);
+createRoot(document.getElementById('root')!).render(<QueryClientProvider client={queryClient}><ToastProvider><RouterProvider router={router} /></ToastProvider></QueryClientProvider>);

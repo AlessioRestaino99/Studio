@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { DateTime } from 'luxon';
-import { openDatabase, users, patients, types, appointments, notes, odontograms, versions, teeth, conditions, surfaces } from './db.js';
+import { openDatabase, users, patients, types, appointments, notes, odontograms, versions, teeth, conditions, surfaces, toothChanges } from './db.js';
 import { statuses, zone } from '../shared/domain.js';
 
 if (existsSync('.env')) process.loadEnvFile();
@@ -34,7 +34,9 @@ try {
       const odontogramId = randomUUID(), versionId = randomUUID(), toothId = randomUUID(), conditionId = randomUUID();
       tx.insert(odontograms).values({ id: odontogramId, patientId, created: timestamp }).run();
       tx.insert(versions).values({ id: versionId, odontogramId, number: 1, userId: user.id, author: 'Operatore demo', created: timestamp }).run();
-      tx.insert(teeth).values({ id: toothId, versionId, fdi: [16, 26, 36, 46][index % 4] }).run();
+      const fdi = [16, 26, 36, 46][index % 4];
+      tx.insert(teeth).values({ id: toothId, versionId, fdi }).run();
+      tx.insert(toothChanges).values({ versionId, fdi }).run();
       tx.insert(conditions).values({ id: conditionId, toothId, condition: ['decay','filling','sealant'][index % 3], phase: index % 3 ? 'performed' : 'observed', notes: 'Rilevazione fittizia', observed: date.toISODate() }).run();
       tx.insert(surfaces).values({ conditionId, surface: 'O' }).run();
     }

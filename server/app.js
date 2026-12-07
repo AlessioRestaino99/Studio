@@ -13,7 +13,7 @@ import * as input from './validation.js';
 import { autoBackup, makeBackup, restoreBackup } from './backup.js';
 import { zone } from '../shared/domain.js';
 
-const { users, sessions, loginAttempts, patients, notes, types, appointments, odontograms, versions, teeth, conditions, surfaces, audit, settings } = schema;
+const { users, sessions, loginAttempts, patients, notes, types, appointments, odontograms, versions, teeth, conditions, surfaces, toothChanges, audit, settings } = schema;
 const now = () => new Date().toISOString();
 const digest = value => createHash('sha256').update(value).digest('hex');
 const fail = (statusCode, message) => { throw Object.assign(new Error(message), { statusCode }); };
@@ -307,35 +307,41 @@ export async function createApp({
       })),
     })) : [];
   }
-  function chartDates(history, version) {
-    const dates = {};
-    if (!version) return dates;
-    let newer = readChart(version);
-    let revision = version;
-    for (const older of [...history.filter(item => item.number < version.number), null]) {
-      const previous = readChart(older);
-      for (const fdi of new Set([...newer, ...previous].map(tooth => tooth.fdi))) {
-        const signature = rows => JSON.stringify(rows.find(tooth => tooth.fdi === fdi) ?? null);
-        if (!dates[fdi] && signature(newer) !== signature(previous)) dates[fdi] = revision.created;
-      }
-      if (!older) break;
-      newer = previous;
-      revision = older;
-    }
-    return dates;
+  const latestToothChange = store.sqlite.prepare(`
+    SELECT c.fdi, MAX(v.created) AS created
+    FROM odontogram_versions v JOIN odontogram_tooth_changes c ON c.versionId = v.id
+    WHERE v.odontogramId = (SELECT odontogramId FROM odontogram_versions WHERE id = ?) AND v.number <= ?
+    GROUP BY c.fdi
+  `);
+  function chartDates(version) {
+    return version ? Object.fromEntries(latestToothChange.all(version.id, version.number).map(item => [item.fdi, item.created])) : {};
+  }
+  function changedTeeth(previous, next) {
+    const fingerprint = tooth => JSON.stringify([tooth.comment, tooth.conditions.map(condition => JSON.stringify([
+      condition.condition, condition.phase, condition.notes, condition.observed, [...condition.surfaces].sort(),
+    ])).sort()]);
+    const newer = new Map(next.map(tooth => [tooth.fdi, fingerprint(tooth)]));
+    const older = new Map(previous.map(tooth => [tooth.fdi, fingerprint(tooth)]));
+    return [...new Set([...older.keys(), ...newer.keys()])].filter(fdi => older.get(fdi) !== newer.get(fdi));
   }
   app.get('/api/patients/:id/odontogram', async request => {
     const history = chartVersions(getPatient(param(request)).id);
     const selected = z.object({ version: z.coerce.number().int().positive().optional() }).parse(request.query).version;
     const version = selected ? history.find(item => item.number === selected) ?? fail(404, 'Revisione non trovata') : history[0];
-    return { history, version: version ?? null, teeth: readChart(version), toothDates: chartDates(history, version) };
+    return { history, version: version ?? null, teeth: readChart(version), toothDates: chartDates(version) };
   });
   app.put('/api/patients/:id/odontogram', async request => {
     const patient = getPatient(param(request));
     const value = input.chartInput.parse(request.body);
     return db.transaction(tx => {
-      const latest = chartVersions(patient.id)[0]?.number ?? 0;
+      const history = chartVersions(patient.id);
+      const previous = history[0];
+      const latest = previous?.number ?? 0;
       if (latest !== value.baseVersion) fail(409, 'L’odontogramma è stato aggiornato in un’altra sessione. Riaprilo prima di salvare.');
+      const entered = value.teeth.filter(tooth => tooth.conditions.length || tooth.comment);
+      const priorTeeth = readChart(previous);
+      const changed = changedTeeth(priorTeeth, entered);
+      if (!changed.length) return { version: previous ?? null, teeth: priorTeeth, history, toothDates: chartDates(previous) };
       let chart = tx.select().from(odontograms).where(eq(odontograms.patientId, patient.id)).get();
       if (!chart) {
         chart = { id: randomUUID(), patientId: patient.id, created: now() };
@@ -343,7 +349,7 @@ export async function createApp({
       }
       const revision = { id: randomUUID(), odontogramId: chart.id, number: latest + 1, userId: request.userId, author: config().operator, created: now() };
       tx.insert(versions).values(revision).run();
-      for (const tooth of value.teeth.filter(tooth => tooth.conditions.length || tooth.comment)) {
+      for (const tooth of entered) {
         const toothId = randomUUID();
         tx.insert(teeth).values({ id: toothId, versionId: revision.id, fdi: tooth.fdi, comment: tooth.comment }).run();
         for (const { surfaces: selected, ...condition } of tooth.conditions) {
@@ -352,9 +358,9 @@ export async function createApp({
           if (selected.length) tx.insert(surfaces).values(selected.map(surface => ({ conditionId, surface }))).run();
         }
       }
+      tx.insert(toothChanges).values(changed.map(fdi => ({ versionId: revision.id, fdi }))).run();
       log(request.userId, 'odontogram.revision', revision.id, tx);
-      const history = chartVersions(patient.id);
-      return { version: revision, teeth: readChart(revision), history, toothDates: chartDates(history, revision) };
+      return { version: revision, teeth: readChart(revision), history: [revision, ...history], toothDates: chartDates(revision) };
     });
   });
   app.get('/api/settings', async () => ({ ...config(), desktop, databaseName: basename(store.file), automaticAvailable: Boolean(backupKey && backupKey.length >= 12) }));

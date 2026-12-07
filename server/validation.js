@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { DateTime } from 'luxon';
-import { dentalConditions, phases, statuses, toothSurfaces, validFdi, zone } from '../shared/domain.js';
+import { dentalConditions, incompatibleConditions, phases, statuses, toothSurfaces, validFdi, zone } from '../shared/domain.js';
 
 const optional = (max = 150) => z.string().trim().max(max).default('');
 const required = (max = 120) => z.string().trim().min(1).max(max);
@@ -41,7 +41,7 @@ export const chartInput = z.object({
   baseVersion: z.number().int().min(0),
   teeth: z.array(z.object({
     fdi: z.number().refine(validFdi),
-    comment: optional(4000),
+    comment: z.string().max(4000).default(''),
     conditions: z.array(z.object({
       condition: z.enum(Object.keys(dentalConditions)), phase: z.enum(Object.keys(phases)),
       notes: optional(4000), observed: date, surfaces: z.array(z.enum(['M','D','O','I','V','L','P'])).max(5),
@@ -59,10 +59,7 @@ export const chartInput = z.object({
         context.addIssue({ code: 'custom', path: ['conditions', index, 'phase'], message: 'L’estrazione deve essere pianificata' });
       }
     }
-    const current = conditions.filter(item => item.phase !== 'planned');
-    const absent = current.filter(item => ['missing', 'extracted', 'impacted', 'unerupted'].includes(item.condition));
-    if (absent.length > 1 || (absent.length && current.some(item => ['healthy', 'decay', 'filling', 'sealant'].includes(item.condition))) ||
-        (current.some(item => item.condition === 'healthy') && current.some(item => ['decay', 'fracture', 'root'].includes(item.condition)))) {
+    if (incompatibleConditions(conditions)) {
       context.addIssue({ code: 'custom', path: ['conditions'], message: 'Condizioni incompatibili sullo stesso dente' });
     }
   })).max(52).refine(teeth => new Set(teeth.map(tooth => tooth.fdi)).size === teeth.length),
