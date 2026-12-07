@@ -1,0 +1,154 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import Database from 'better-sqlite3';
+import { createApp } from '../server/app.js';
+
+const password = 'Password di collaudo 2026';
+const backupPassword = 'Chiave backup collaudo 2026';
+async function fixture(t) {
+  const directory = mkdtempSync(join(tmpdir(), 'studio-test-'));
+  const options = { directory, staticFiles: false, backupKey: backupPassword };
+  let app = await createApp(options);
+  let cookie;
+  const request = async (method, url, payload, expected = 200) => {
+    const headers = { ...(cookie ? { cookie } : {}), ...(method !== 'GET' ? { 'content-type': 'application/json' } : {}) };
+    const response = await app.inject({ method, url: `/api${url}`, headers, payload: method !== 'GET' ? JSON.stringify(payload ?? {}) : undefined });
+    assert.equal(response.statusCode, expected, response.body.slice(0, 300));
+    if (response.headers['set-cookie']) cookie = response.headers['set-cookie'].split(';')[0];
+    return response;
+  };
+  t.after(async () => { await app.close(); rmSync(directory, { recursive: true, force: true }); });
+  return {
+    request, cookie: () => cookie, directory,
+    setup: () => request('POST', '/auth/setup', { password }, 201),
+    login: () => request('POST', '/auth/login', { password }),
+    newPatient: async (name = 'Ada') => (await request('POST', '/patients', { firstName: name, lastName: 'Fittizia', birthDate: '1990-04-04' }, 201)).json(),
+    restart: async () => { await app.close(); app = await createApp(options); cookie = undefined; },
+    backupFiles: () => readdirSync(directory).filter(name => /^auto-.*\.studio-backup$/.test(name)),
+  };
+}
+test('configurazione password, accesso, blocco accesso anonimo e logout', async t => {
+  const f = await fixture(t);
+  assert.deepEqual((await f.request('GET', '/auth')).json(), { setup: true, authenticated: false });
+  await f.request('GET', '/patients', undefined, 401);
+  await f.setup();
+  assert.match(f.cookie(), /^studio_session=[a-zA-Z0-9_-]+$/);
+  await f.request('POST', '/auth/setup', { password }, 409);
+  await f.request('POST', '/auth/logout', {}, 204);
+  await f.request('GET', '/settings', undefined, 401);
+  await f.request('POST', '/auth/login', { password: 'Password volutamente errata' }, 401);
+  await f.login();
+  assert.equal((await f.request('GET', '/auth')).json().authenticated, true);
+});
+test('anagrafica, ricerca, duplicati, note, archiviazione e ripristino', async t => {
+  const f = await fixture(t);
+  await f.setup();
+  const patient = await f.newPatient();
+  await f.request('POST', '/patients', patient, 409);
+  await f.request('PUT', `/patients/${patient.id}`, { ...patient, firstName: 'Adriana', email: 'demo@example.invalid' });
+  const list = (await f.request('GET', '/patients?q=ADRIANA')).json();
+  assert.equal(list.items[0].email, 'demo@example.invalid');
+  await f.request('POST', `/patients/${patient.id}/notes`, { body: 'Nota fittizia' }, 201);
+  assert.equal((await f.request('GET', `/patients/${patient.id}/notes`)).json()[0].author, 'Operatore');
+  await f.request('PATCH', `/patients/${patient.id}/status`, { status: 'archived' });
+  assert.equal((await f.request('GET', '/patients')).json().total, 0);
+  assert.equal((await f.request('GET', '/patients?status=archived')).json().total, 1);
+  await f.request('PATCH', `/patients/${patient.id}/status`, { status: 'active' });
+  assert.equal((await f.request('GET', '/patients')).json().total, 1);
+});
+test('appuntamenti: creazione, limiti, sovrapposizione, spostamento e cancellazione', async t => {
+  const f = await fixture(t);
+  await f.setup();
+  const patient = await f.newPatient();
+  const types = (await f.request('GET', '/appointment-types')).json();
+  const value = { patientId: patient.id, typeId: types[0].id, start: '2026-04-10T09:00:00+02:00', end: '2026-04-10T09:30:00+02:00', status: 'confirmed' };
+  const item = (await f.request('POST', '/appointments', value, 201)).json();
+  assert.equal(item.start, '2026-04-10T07:00:00.000Z');
+  await f.request('POST', '/appointments', value, 409);
+  await f.request('POST', '/appointments', { ...value, end: value.start }, 400);
+  const moved = { ...value, start: '2026-04-10T10:00:00+02:00', end: '2026-04-10T10:45:00+02:00' };
+  await f.request('PUT', `/appointments/${item.id}`, moved);
+  assert.equal((await f.request('GET', '/appointments')).json()[0].start, '2026-04-10T08:00:00.000Z');
+  await f.request('POST', '/appointments', value, 201);
+  await f.request('PUT', `/appointments/${item.id}`, { ...moved, status: 'cancelled' });
+  await f.request('POST', '/appointments', moved, 201);
+  await f.request('DELETE', `/appointments/${item.id}`, {}, 204);
+  assert.equal((await f.request('GET', '/appointments')).json().length, 2);
+});
+test('odontogramma: superfici, revisioni immutabili, rettifica e riavvio', async t => {
+  const f = await fixture(t);
+  await f.setup();
+  const patient = await f.newPatient();
+  const url = `/patients/${patient.id}/odontogram`;
+  assert.deepEqual((await f.request('GET', url)).json().teeth, []);
+  const condition = { condition: 'decay', phase: 'observed', observed: '2026-04-10', notes: 'Dato fittizio', surfaces: ['O','P'] };
+  const first = { baseVersion: 0, teeth: [{ fdi: 16, conditions: [condition], comment: 'Commento fittizio' }, { fdi: 21, conditions: [], comment: 'Dente senza rilevazione' }] };
+  await f.request('PUT', url, { baseVersion: 0, teeth: [{ fdi: 16, conditions: [{ ...condition, surfaces: ['I'] }] }] }, 400);
+  await f.request('PUT', url, first);
+  await f.request('PUT', url, first, 409);
+  await f.request('PUT', url, { baseVersion: 1, teeth: [] });
+  await f.restart();
+  await f.login();
+  assert.equal((await f.request('GET', `/patients/${patient.id}`)).json().firstName, 'Ada');
+  const current = (await f.request('GET', url)).json();
+  assert.equal(current.version.number, 2);
+  assert.equal(current.history.length, 2);
+  assert.deepEqual(current.teeth, []);
+  const historic = (await f.request('GET', `${url}?version=1`)).json().teeth;
+  assert.deepEqual(historic[0].conditions[0].surfaces, ['O','P']);
+  assert.equal(historic[0].comment, 'Commento fittizio');
+  assert.deepEqual(historic[1], { fdi: 21, conditions: [], comment: 'Dente senza rilevazione' });
+});
+test('backup cifrato, errore atomico, ripristino e revoca delle sessioni', async t => {
+  const f = await fixture(t);
+  await f.setup();
+  await f.newPatient();
+  const encrypted = (await f.request('POST', '/backup', { password: backupPassword })).rawPayload;
+  assert.equal(encrypted.subarray(0, 8).toString(), 'STUDIO1\0');
+  assert.equal(encrypted.includes('Fittizia'), false);
+  await f.newPatient('Bruna');
+  const payload = { data: encrypted.toString('base64'), confirmation: 'RIPRISTINA', password: backupPassword };
+  await f.request('POST', '/backup/restore', { ...payload, password: 'Chiave volutamente errata' }, 400);
+  assert.equal((await f.request('GET', '/patients')).json().total, 2);
+  await f.request('POST', '/backup/restore', payload, 204);
+  await f.request('GET', '/patients', undefined, 401);
+  await f.login();
+  assert.equal((await f.request('GET', '/patients')).json().total, 1);
+});
+test('backup automatico al riavvio e una sola copia giornaliera', async t => {
+  const f = await fixture(t);
+  await f.setup();
+  const settings = (await f.request('GET', '/settings')).json();
+  await f.request('PUT', '/settings', { ...settings, autoBackup: true });
+  await f.restart();
+  await f.login();
+  await f.restart();
+  assert.equal(f.backupFiles().length, 1);
+  await f.login();
+  await f.restart();
+  assert.equal(f.backupFiles().length, 1);
+});
+test('ripristino di un backup 1.0 conserva le rilevazioni e inizializza i commenti', async t => {
+  const source = await fixture(t);
+  const target = await fixture(t);
+  await source.setup();
+  await target.setup();
+  const patient = await source.newPatient();
+  const chart = `/patients/${patient.id}/odontogram`;
+  await source.request('PUT', chart, { baseVersion: 0, teeth: [{ fdi: 11, conditions: [
+    { condition: 'healthy', phase: 'observed', observed: '2026-04-10', surfaces: [] },
+  ] }] });
+  const previous = new Database(join(source.directory, 'studio.sqlite'));
+  previous.exec('ALTER TABLE teeth DROP COLUMN comment; PRAGMA user_version=1;');
+  previous.prepare('UPDATE users SET password = ?').run('$argon2id$v=19$m=19456,t=2,p=1$YRR2k6W/gdF1w2xKjZLifQ$u1TZU1PbmEmUwD7MIEMbiQKRvjYREOiUCWqUtmAv9zA');
+  previous.close();
+  const encrypted = (await source.request('POST', '/backup', { password: backupPassword })).rawPayload;
+  await target.request('POST', '/backup/restore', { data: encrypted.toString('base64'), confirmation: 'RIPRISTINA', password: backupPassword }, 204);
+  await target.login();
+  const restored = (await target.request('GET', chart)).json().teeth[0];
+  assert.equal(restored.conditions[0].condition, 'healthy');
+  assert.equal(restored.comment, '');
+});

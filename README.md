@@ -1,0 +1,79 @@
+# Studio
+
+Gestionale odontoiatrico locale, in italiano: agenda, anagrafica pazienti e odontogramma FDI. Il calendario usa il fuso `Europe/Rome`, la settimana parte dal lunedì e gli orari sono a 24 ore.
+
+## Installazione e avvio
+
+Servono Node.js 22.16 o successivo (consigliata la versione LTS corrente), npm e un browser recente. Se il binario SQLite non è disponibile per la piattaforma, npm compila il driver nativo e richiede Python 3 e una toolchain C/C++ (sulle distribuzioni Debian/Ubuntu: `build-essential`). Internet serve per scaricare dipendenze o immagini, non per l'uso dell'applicazione.
+
+```bash
+npm ci
+npm run build
+npm start
+```
+
+In alternativa, `npm run setup` combina installazione e build. Apri **http://127.0.0.1:3000**. Al primo avvio, crea una password locale di almeno 12 caratteri. Lo studio esiste da subito, senza pazienti dimostrativi.
+
+Per lo sviluppo: `npm run dev`, poi apri **http://127.0.0.1:5173**. Vite inoltra `/api` a Fastify. Per configurare porta, host, durata della sessione o cartella dei dati copia `.env.example` in `.env`. Avvia i comandi dalla radice del progetto. Il file predefinito è `data/studio.sqlite`; SQLite mantiene anche file WAL e SHM durante il funzionamento.
+
+### Docker Compose (facoltativo)
+
+```bash
+docker compose up --build -d
+```
+
+Apri **http://127.0.0.1:3000**. Il database persiste nel volume `studio-data`. `docker compose down` arresta il servizio conservando i dati. Il collegamento HTTP è pubblicato solo sul loopback; non cambiare il binding per esporre direttamente l'applicazione a una rete non fidata.
+
+### Installer Windows
+
+Su **Windows 10 o 11 x64**, apri `Studio-Setup-1.1.0-x64.exe` e poi cerca **Studio** nel menu Start. L'installer non richiede Node.js, npm, un browser dedicato o diritti di amministratore. Il server parte sul loopback e apre il browser predefinito. Il collegamento **Arresta Studio** termina il server locale; chiudere solo la scheda del browser non lo arresta.
+
+Il database si trova in `%LOCALAPPDATA%\Studio\Dati\studio.sqlite`, fuori dalla cartella d'installazione. Aggiornamenti e disinstallazione mantengono questa cartella. Per trasferire dati da un altro computer, esporta lì un backup cifrato, configura l'operatore sulla nuova installazione e importa il backup dalle Impostazioni. Dopo il ripristino accedi con la password precedente. Le copie cifrate di Studio 1.0 restano importabili.
+
+Per abilitare i backup automatici, puoi creare `%LOCALAPPDATA%\Studio\studio.env` con una riga `STUDIO_BACKUP_KEY=...`; limita l'accesso a quel file e riavvia Studio. Lo stesso file può fissare `STUDIO_PORT` se vuoi usare una porta costante.
+
+Per riprodurre l'installer: installa NSIS 3 e rendi disponibili `makensis` e `tar`, poi esegui `npm ci` e `npm run build:windows`. Su Linux puoi indicare un compilatore alternativo con `MAKENSIS`. La build scarica i binari Windows con verifica dell'hash e produce l'EXE e il relativo SHA-256 in `release/`. L'installer non è firmato digitalmente.
+
+## Flussi principali
+
+- **Pazienti:** crea una scheda con nome e cognome, ricerca per nome o recapito, modifica, archivia e ripristina. Le note riportano operatore e data.
+- **Agenda:** fai clic su uno slot libero o trascina per selezionare un intervallo. Trascina un appuntamento esistente per spostarlo o usa il bordo per cambiarne la durata. Dal dettaglio puoi annullare una visita liberando lo slot e conservandola nello storico, oppure eliminarla dall'agenda e dalla scheda. Le sovrapposizioni sono respinte dal server. Gli orari in Impostazioni controllano la fascia visibile.
+- **Scheda paziente:** il tab **Appuntamenti** distingue lo storico delle visite completate dalle altre voci. **Commenti** contiene annotazioni testuali con data, ora e autore.
+- **Odontogramma:** dalla scheda paziente scegli un dente, seleziona le superfici coronali nel pannello e aggiungi la condizione. Puoi registrare un commento anche su un dente senza una condizione. **Salva modifiche** crea una revisione immutabile. Per rettificare, modifica o rimuovi una condizione e salva: la revisione precedente resta consultabile. La selezione di una revisione storica abilita il confronto in sola lettura. **Esporta PDF** apre la stampa del browser; scegli **Salva come PDF**.
+
+## Backup e ripristino
+
+1. In **Impostazioni → Backup ed esportazione dati**, inserisci una password dedicata (almeno 12 caratteri) e scarica il file `.studio-backup`.
+2. Conserva file e password separatamente. La password non viene salvata dall'applicazione. I backup sono snapshot SQLite cifrati con AES-256-GCM; la chiave viene derivata con scrypt e sale casuale.
+3. Per ripristinare, crea prima un backup dei dati attuali, scegli il file, immetti la password e conferma. Il ripristino verifica integrità, versione e vincoli, sostituisce i dati in una transazione e revoca tutte le sessioni. Dopo il ripristino usa la password di accesso del database ripristinato. Il caricamento dall'interfaccia supporta file fino a 74 MiB.
+
+Per un backup automatico giornaliero, configura `STUDIO_BACKUP_KEY` (una password casuale di almeno 12 caratteri) nell'ambiente del servizio, oppure in `.env` con permessi di lettura limitati al suo account (`chmod 600 .env` su Linux/macOS); poi abilita il backup nelle Impostazioni. Durante l'esecuzione vengono conservate fino a 14 copie giornaliere in `STUDIO_DATA`. La pianificazione non conta i giorni in cui il server è spento. Sposta periodicamente una copia cifrata su un supporto distinto e collauda il ripristino. Non copiare a caldo il solo file `studio.sqlite`: usa l'esportazione coerente dell'app.
+
+## Dati dimostrativi
+
+I dati demo sono separati e marcati come fittizi. A server normale fermo, avvia `STUDIO_DATA=./data/demo npm start`, configura la password demo, quindi ferma il server. Da un terminale senza la variabile `STUDIO_DATA=./data/demo`, lancia `npm run seed`; riavvia sul database demo con il comando precedente. Lo script inserisce 20 pazienti, 40 appuntamenti, note e rilevazioni e si rifiuta di intervenire sul database principale o su un database con anagrafiche reali. Su PowerShell imposta e rimuovi `STUDIO_DATA` con `$env:STUDIO_DATA = './data/demo'` e `Remove-Item Env:STUDIO_DATA`.
+
+## Architettura e test
+
+| Percorso | Responsabilità |
+|---|---|
+| `src/` | React/TypeScript, Tailwind, componenti shadcn/ui adattati e Radix, React Hook Form, TanStack Query, FullCalendar e SVG clinico |
+| `shared/domain.js` | Stati, superfici e regole FDI condivise |
+| `server/app.js` | API REST Fastify: `auth`, `dashboard`, `patients` (note e odontogramma), `appointments`, `appointment-types`, `settings`, `backup` |
+| `server/validation.js` | Schemi Zod per input e condizioni cliniche |
+| `server/db.js`, `server/migrations/` | Drizzle ORM, SQLite, migrazioni numerate, chiavi e indici |
+| `server/backup.js` | Snapshot, cifratura e ripristino |
+| `test/` | Test HTTP su database temporanei con riavvio |
+| `e2e/` | Test dei flussi nel browser con Chromium e database temporaneo |
+
+`npm test` verifica autenticazione, ricerca e modifica pazienti, note, appuntamenti e collisioni, superfici e revisioni, persistenza dopo riavvio, backup e ripristino. `npm run build` esegue il controllo TypeScript e produce l'interfaccia in `dist/`.
+
+Per ripetere il collaudo nel browser, esegui `npx playwright install chromium` una volta, poi `npm run build` e `npm run test:browser`. Il test apre un server temporaneo su una porta libera e non usa il database clinico.
+
+## Uso clinico e sicurezza
+
+L'MVP ha un account operatore locale. La password è protetta con Argon2id e le sessioni usano cookie HttpOnly, SameSite Strict e timeout per inattività (30 minuti di default). L'audit registra gli accessi e le principali modifiche cliniche, ma non è un registro immutabile per soggetti con accesso al file SQLite. Il nome operatore è configurabile e non certifica l'identità di chi usa un account condiviso.
+
+Il database attivo e i file WAL/SHM non sono cifrati dall'app. Usa cifratura integrale del disco (per esempio LUKS, FileVault o BitLocker), un account OS dedicato e permessi restrittivi sulla cartella dei dati. Blocca la postazione quando è incustodita. Non condividere la cartella dei dati, non usare profili browser condivisi e conserva i PDF esportati come documenti sanitari. Per un eventuale uso su rete protetta, servono HTTPS e revisione della configurazione; `STUDIO_HTTPS=1` abilita il flag Secure del cookie e presuppone che il traffico raggiunga il browser tramite HTTPS. Se usi un proxy HTTPS con un dominio, imposta `STUDIO_ALLOWED_HOST` all'esatto valore dell'header `Host` inoltrato (includi la porta, se presente).
+
+Prima di usare dati sanitari reali, valida flussi e simbologia con gli operatori, verifica necessità di accessi nominali, retention, controlli GDPR e procedure di gestione incidenti, ed esegui un collaudo di sicurezza e ripristino nel contesto dello studio. L'app non invia dati a servizi esterni e non usa telemetria o `localStorage` per dati clinici.

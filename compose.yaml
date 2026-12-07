@@ -1,0 +1,12 @@
+services:
+  studio:
+    build: .
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - studio-data:/app/data
+    environment:
+      STUDIO_BACKUP_KEY: ${STUDIO_BACKUP_KEY:-}
+    restart: unless-stopped
+volumes:
+  studio-data:
