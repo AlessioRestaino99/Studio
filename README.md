@@ -72,6 +72,8 @@ Per ripetere il collaudo nel browser, esegui `npx playwright install chromium` u
 
 ## Uso clinico e sicurezza
 
+Consulta [Privacy e trattamento dei dati in Studio](PRIVACY.md) per il funzionamento locale, i criteri di conservazione e un modello di informativa da personalizzare per i pazienti.
+
 L'MVP ha un account operatore locale. La password è protetta con Argon2id e le sessioni usano cookie HttpOnly, SameSite Strict e timeout per inattività (30 minuti di default). L'audit registra gli accessi e le principali modifiche cliniche, ma non è un registro immutabile per soggetti con accesso al file SQLite. Il nome operatore è configurabile e non certifica l'identità di chi usa un account condiviso.
 
 Il database attivo e i file WAL/SHM non sono cifrati dall'app. Usa cifratura integrale del disco (per esempio LUKS, FileVault o BitLocker), un account OS dedicato e permessi restrittivi sulla cartella dei dati. Blocca la postazione quando è incustodita. Non condividere la cartella dei dati, non usare profili browser condivisi e conserva i PDF esportati come documenti sanitari. Per un eventuale uso su rete protetta, servono HTTPS e revisione della configurazione; `STUDIO_HTTPS=1` abilita il flag Secure del cookie e presuppone che il traffico raggiunga il browser tramite HTTPS. Se usi un proxy HTTPS con un dominio, imposta `STUDIO_ALLOWED_HOST` all'esatto valore dell'header `Host` inoltrato (includi la porta, se presente).
