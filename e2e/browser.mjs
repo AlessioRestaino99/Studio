@@ -20,10 +20,16 @@ try {
   const state = await page.request.get(`${address}/api/auth`);
   assert.equal((await state.json()).setup, true, 'Il test richiede un database nuovo e isolato');
   await page.goto(address);
+  const loginLogo = page.getByRole('img', { name: 'Studio', exact: true });
+  assert.ok(await loginLogo.evaluate(async image => { await image.decode(); return image.naturalWidth > 0; }));
+  const favicon = await page.locator('link[rel="icon"]').getAttribute('href');
+  assert.match((await page.request.get(new URL(favicon, address).href)).headers()['content-type'], /^image\/png/);
   await page.getByLabel('PIN o password', { exact: true }).fill(password);
   await page.getByLabel('Conferma PIN o password').fill(password);
   await page.getByRole('button', { name: 'Configura e accedi' }).click();
   await page.getByRole('heading', { name: 'Dashboard', exact: true }).waitFor();
+  const sidebarLogo = page.getByRole('link', { name: 'Studio · Dashboard' }).locator('.logo img');
+  assert.ok(await sidebarLogo.evaluate(async image => { await image.decode(); return image.naturalWidth > 0; }));
   await page.getByRole('button', { name: 'Nuovo paziente', exact: true }).click();
   await page.getByLabel('Nome', { exact: true }).fill('Ada');
   await page.getByLabel('Cognome', { exact: true }).fill('Fittizia');

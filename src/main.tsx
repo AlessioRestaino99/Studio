@@ -2,12 +2,15 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, RouterProvider, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Activity, CalendarDays, ChevronRight, Database, LayoutDashboard, LogOut, Moon, PanelLeftClose, PanelLeftOpen, Plus, Settings as SettingsIcon, ShieldCheck, Sun, Users, UserRoundPlus } from 'lucide-react';
+import { CalendarDays, ChevronRight, Database, LayoutDashboard, LogOut, Moon, PanelLeftClose, PanelLeftOpen, Plus, Settings as SettingsIcon, ShieldCheck, Sun, Users, UserRoundPlus } from 'lucide-react';
 import '@fontsource/inter/latin-400.css';
 import '@fontsource/inter/latin-500.css';
 import '@fontsource/inter/latin-600.css';
 import '@fontsource/inter/latin-700.css';
 import './style.css';
+import studioMark from './assets/studio-mark.png';
+import studioLockup from './assets/studio-lockup.png';
+import studioWordmark from './assets/studio-wordmark.png';
 import { api, rome, type Appointment, type OpenAppointment, type OpenPatient, type Patient, type Settings } from './api';
 import { Agenda, Dashboard } from './agenda';
 import { AppointmentForm, PatientForm, PatientSearch } from './forms';
@@ -30,7 +33,7 @@ function Login({ setup, authenticated }: { setup: boolean; authenticated: () => 
     }, onSuccess: authenticated,
   });
   return <main className="login-screen"><div className="login-card card stack">
-    <div className="brand"><span className="logo"><Activity size={21} /></span><span>Studio<small>GESTIONALE ODONTOIATRICO</small></span></div>
+    <div className="brand login-brand"><img src={studioLockup} alt="Studio" /><small>GESTIONALE ODONTOIATRICO</small></div>
     <div><h1>{setup ? 'Configura Studio' : 'Accedi a Studio'}</h1><p className="muted">{setup ? 'Usa un PIN di 6 cifre o una password di almeno 12 caratteri.' : 'Inserisci il PIN o la password di questo database.'}</p></div>
     <form className="stack" onSubmit={event => { event.preventDefault(); login.mutate(); }}>
       <Field label="PIN o password"><input autoFocus type="password" required maxLength={256} autoComplete={setup ? 'new-password' : 'current-password'} value={password} onChange={event => setPassword(event.target.value)} /></Field>
@@ -70,7 +73,10 @@ function Workspace({ settings, signedOut }: { settings: Settings; signedOut: () 
   const breadcrumb = links.find(([url]) => location.pathname.startsWith(url))?.[1] || 'Dashboard';
   return <div className={`workspace ${compact ? 'compact' : ''}`}>
     <aside className="sidebar">
-      <Link to="/dashboard" className="brand"><span className="logo">{settings.logo ? <img src={settings.logo} alt="" /> : <Activity size={21} />}</span><span>{settings.name}<small>GESTIONALE ODONTOIATRICO</small></span></Link>
+      <Link to="/dashboard" className="brand" aria-label={`${settings.name} · Dashboard`}>
+        <span className={`logo${settings.logo ? ' custom-logo' : ''}`}><img src={settings.logo || studioMark} alt="" /></span>
+        <span>{settings.name === 'Studio' ? <img className="brand-wordmark" src={studioWordmark} alt="" /> : settings.name}<small>GESTIONALE ODONTOIATRICO</small></span>
+      </Link>
       <Button className="collapse" variant="ghost" aria-label={compact ? 'Espandi menu' : 'Comprimi menu'} title={compact ? 'Espandi menu' : 'Comprimi menu'} onClick={() => setCompact(!compact)}>{compact ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</Button>
       <nav aria-label="Navigazione principale">{links.map(([url, label, Icon]) => <NavLink key={url} to={url} title={label}><Icon size={19} /><span>{label}</span></NavLink>)}</nav>
       <div className="sidebar-bottom">

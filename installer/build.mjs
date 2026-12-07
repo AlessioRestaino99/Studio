@@ -50,6 +50,7 @@ try {
   await cp(join(root, 'dist'), join(stage, 'dist'), { recursive: true });
   await cp(join(root, 'server/migrations'), join(app, 'migrations'), { recursive: true });
   await cp(join(root, 'installer/Avvia-Studio.ps1'), join(stage, 'Avvia-Studio.ps1'));
+  await cp(join(root, 'installer/Studio.ico'), join(stage, 'Studio.ico'));
   await build({
     entryPoints: [join(root, 'server/index.js')],
     outfile: join(app, 'index.mjs'),

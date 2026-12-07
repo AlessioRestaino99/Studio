@@ -417,7 +417,7 @@ export async function createApp({
   if (staticFiles && existsSync(resolve('dist/index.html'))) {
     const csp = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
     const index = reply => reply.header('Content-Security-Policy', csp).type('text/html').send(createReadStream(resolve('dist/index.html')));
-    const mime = { '.js': 'text/javascript', '.css': 'text/css', '.woff': 'font/woff', '.woff2': 'font/woff2' };
+    const mime = { '.js': 'text/javascript', '.css': 'text/css', '.woff': 'font/woff', '.woff2': 'font/woff2', '.png': 'image/png' };
     for (const file of readdirSync(resolve('dist/assets'))) {
       if (!mime[extname(file)]) continue;
       app.get(`/assets/${file}`, async (_request, reply) => reply.type(mime[extname(file)]).header('Cache-Control', 'public, max-age=31536000, immutable').send(createReadStream(resolve('dist/assets', file))));

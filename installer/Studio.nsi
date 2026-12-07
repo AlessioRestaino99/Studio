@@ -16,6 +16,8 @@ VIAddVersionKey /LANG=1040 "LegalCopyright" "Studio"
 !include "MUI2.nsh"
 !include "x64.nsh"
 !include "WinVer.nsh"
+!define MUI_ICON "${STAGE}\Studio.ico"
+!define MUI_UNICON "${STAGE}\Studio.ico"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
@@ -58,9 +60,10 @@ Section "Studio"
   database_ready:
   WriteUninstaller "$INSTDIR\Disinstalla.exe"
   CreateDirectory "$SMPROGRAMS\Studio"
-  CreateShortcut "$SMPROGRAMS\Studio\Studio.lnk" "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$INSTDIR\Avvia-Studio.ps1"' "$INSTDIR\StudioServer.exe" 0
-  CreateShortcut "$SMPROGRAMS\Studio\Scegli database.lnk" "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$INSTDIR\Avvia-Studio.ps1" -Choose'
-  CreateShortcut "$SMPROGRAMS\Studio\Arresta Studio.lnk" "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$INSTDIR\Avvia-Studio.ps1" -Stop'
+  CreateShortcut "$DESKTOP\Studio.lnk" "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$INSTDIR\Avvia-Studio.ps1"' "$INSTDIR\Studio.ico" 0
+  CreateShortcut "$SMPROGRAMS\Studio\Studio.lnk" "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$INSTDIR\Avvia-Studio.ps1"' "$INSTDIR\Studio.ico" 0
+  CreateShortcut "$SMPROGRAMS\Studio\Scegli database.lnk" "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$INSTDIR\Avvia-Studio.ps1" -Choose' "$INSTDIR\Studio.ico" 0
+  CreateShortcut "$SMPROGRAMS\Studio\Arresta Studio.lnk" "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$INSTDIR\Avvia-Studio.ps1" -Stop' "$INSTDIR\Studio.ico" 0
   CreateShortcut "$SMPROGRAMS\Studio\Disinstalla Studio.lnk" "$INSTDIR\Disinstalla.exe"
   WriteRegStr HKCU "Software\StudioOdontoiatrico" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\StudioOdontoiatrico" "DisplayName" "Studio - Gestionale odontoiatrico"
@@ -77,6 +80,7 @@ Section "Uninstall"
   MessageBox MB_ICONSTOP "Impossibile arrestare Studio. Chiudi il server e riprova."
   Abort
   remove_files:
+  Delete "$DESKTOP\Studio.lnk"
   Delete "$SMPROGRAMS\Studio\Studio.lnk"
   Delete "$SMPROGRAMS\Studio\Scegli database.lnk"
   Delete "$SMPROGRAMS\Studio\Arresta Studio.lnk"
@@ -84,6 +88,7 @@ Section "Uninstall"
   RMDir "$SMPROGRAMS\Studio"
   Delete "$INSTDIR\Avvia-Studio.ps1"
   Delete "$INSTDIR\StudioServer.exe"
+  Delete "$INSTDIR\Studio.ico"
   Delete "$INSTDIR\Disinstalla.exe"
   RMDir /r "$INSTDIR\app"
   RMDir /r "$INSTDIR\dist"
