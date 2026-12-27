@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useBlocker } from 'react-router-dom';
-import { AlertCircle, Check, Clock, FileDown, MessageSquare, Minus, Plus, Redo2, RotateCcw, Undo2 } from 'lucide-react';
+import { AlertCircle, Check, ChevronLeft, ChevronRight, Clock, X, FileDown, MessageSquare, Minus, Plus, Redo2, RotateCcw, Undo2 } from 'lucide-react';
 import { dentalConditions, incompatibleConditions, phases, toothName, toothSurfaces, upper } from '../shared/domain.js';
 import { ApiError, api, rome, stamp, type Chart, type Condition, type Patient, type Tooth } from './api';
 import { Button, Confirm, ErrorBox, Field, Loading } from './components/ui';
 
+const surfaceNames: Record<string, string> = { M: 'Mesiale', D: 'Distale', O: 'Occlusale', I: 'Incisale', V: 'Vestibolare', P: 'Palatale', L: 'Linguale' };
 const permanent = [[18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28], [48,47,46,45,44,43,42,41,31,32,33,34,35,36,37,38]];
 const primary = [[55,54,53,52,51,61,62,63,64,65], [85,84,83,82,81,71,72,73,74,75]];
 const crowns = {
@@ -53,9 +54,10 @@ function SurfaceSvg({ fdi, conditions, selected = [], toggle }: { fdi: number; c
       const active = selected.includes(surface);
       return <g key={surface} tabIndex={toggle ? 0 : undefined} role={toggle ? 'button' : undefined} aria-label={`Superficie ${surface}${marks.length ? `, ${marks.map(item => conditionLabel(item.condition)).join(', ')}` : ''}`} aria-pressed={toggle ? active : undefined}
         onClick={toggle ? () => toggle(surface) : undefined} onKeyDown={toggle ? event => { if (['Enter', ' '].includes(event.key)) { event.preventDefault(); toggle(surface); } } : undefined}>
-        <path d={path} fill={marks.length ? dentalConditions[marks.at(-1)!.condition as keyof typeof dentalConditions][1] : 'var(--tooth-crown)'} fillOpacity={marks.length ? .8 : 1}
+        <title>{surfaceNames[surface]}</title>
+        <path d={path} fill={active ? '#0f766e' : marks.length ? dentalConditions[marks.at(-1)!.condition as keyof typeof dentalConditions][1] : 'var(--tooth-crown)'} fillOpacity={marks.length ? .8 : 1}
           stroke={active ? '#0d9488' : '#8293a5'} strokeWidth={active ? 3 : 1.4} strokeDasharray={marks.some(mark => mark.phase === 'planned') ? '3 2' : undefined} />
-        <text x={x} y={y} textAnchor="middle" fill={marks.length ? '#fff' : 'currentColor'} fontSize="8">{marks.length ? marks.map(item => dentalConditions[item.condition as keyof typeof dentalConditions][2]).join('·').slice(0, 5) : surface}</text>
+        <text x={x} y={y} textAnchor="middle" fill={active || marks.length ? '#fff' : 'currentColor'} fontSize="8">{!toggle && marks.length ? marks.map(item => dentalConditions[item.condition as keyof typeof dentalConditions][2]).join('·').slice(0, 5) : surface}</text>
       </g>;
     })}
   </svg>;
@@ -94,6 +96,7 @@ export function Odontogram({ patient }: { patient: Patient }) {
   const [legend, setLegend] = useState(false);
   const [compare, setCompare] = useState(false);
   const [condition, setCondition] = useState<Condition>(blankCondition);
+  const forms = useRef(new Map<number, Condition>());
   const [replace, setReplace] = useState<number>();
   const [localError, setLocalError] = useState<string>();
   const current = revision ? previous.data : latest.data;
@@ -157,11 +160,21 @@ export function Odontogram({ patient }: { patient: Patient }) {
     for (const tooth of chart) {
       if (tooth.comment && !next.some(item => item.fdi === tooth.fdi)) next.push({ ...tooth, conditions: [] });
     }
-    setChart(next); setReplace(undefined);
+    setChart(next); if (replace !== undefined) setCondition(blankCondition()); setReplace(undefined);
+  }
+  function changeSelection(next: number[]) {
+    if (editable && focus && selected.length === 1 && replace === undefined) forms.current.set(focus, condition);
+    setSelected(next);
+    setCondition(next.length === 1 ? forms.current.get(next[0]) ?? blankCondition() : blankCondition());
+    setReplace(undefined);
+    setLocalError(undefined);
   }
   function select(fdi: number) {
-    setSelected(items => multiple ? items.includes(fdi) ? items.filter(n => n !== fdi) : [...items, fdi] : [fdi]);
-    setCondition(item => ({ ...item, surfaces: [] })); setReplace(undefined); setLocalError(undefined);
+    if (!multiple && focus === fdi) {
+      document.getElementById('tooth-detail')?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    changeSelection(multiple ? selected.includes(fdi) ? selected.filter(n => n !== fdi) : [...selected, fdi] : [fdi]);
   }
   function addCondition() {
     if (!selected.length) return;
@@ -179,11 +192,13 @@ export function Odontogram({ patient }: { patient: Patient }) {
       if (items.length > 40) { setLocalError(`Il dente ${fdi} ha già il numero massimo di condizioni.`); return; }
       next.push({ fdi, conditions: items, comment: chart.find(tooth => tooth.fdi === fdi)?.comment ?? '' });
     }
+    for (const fdi of targets) forms.current.delete(fdi);
     changeChart(next); setReplace(undefined); setCondition(blankCondition()); setLocalError(undefined);
   }
   function remove(index: number) {
     changeChart(chart.map(tooth => tooth.fdi === focus ? { ...tooth, conditions: tooth.conditions.filter((_, n) => n !== index) } : tooth));
-    setReplace(undefined);
+    if (replace !== undefined) setCondition(blankCondition());
+    setReplace(undefined); setLocalError(undefined);
   }
   function updateComment(fdi: number, comment: string) {
     setChart([...chart.filter(tooth => tooth.fdi !== fdi), { fdi, conditions: focusedConditions, comment }]);
@@ -191,16 +206,23 @@ export function Odontogram({ patient }: { patient: Patient }) {
   if (latest.isPending) return <Loading />;
   if (latest.error) return <ErrorBox error={latest.error} />;
   const rows = dentition === 'mixed' ? [permanent[0], primary[0], primary[1], permanent[1]] : dentition === 'deciduous' ? primary : permanent;
+  const order = rows.flat();
+  const position = focus ? order.indexOf(focus) : -1;
+  const count = (phase: string) => chart.filter(tooth => order.includes(tooth.fdi) && tooth.conditions.some(item => item.phase === phase && item.condition !== 'healthy')).length;
+  function toggleSurface(surface: string) {
+    setLocalError(undefined);
+    setCondition(item => ({ ...item, surfaces: item.surfaces.includes(surface) ? item.surfaces.filter(value => value !== surface) : [...item.surfaces, surface] }));
+  }
   return <section className="card odontogram">
     <div className="section-title chart-heading"><div><h2>Odontogramma</h2><small>{current?.version ? `Revisione ${current.version.number} · ${stamp(current.version.created)}` : 'Nessuna valutazione registrata'}</small></div>
       <div className="inline"><span className="chart-save-state" role="status">{failed ? 'Modifiche non salvate' : draft ? 'Salvataggio automatico…' : current?.version ? 'Odontogramma aggiornato' : 'Salvataggio automatico attivo'}</span><Button onClick={() => window.print()} title="Apri la stampa e scegli Salva come PDF"><FileDown size={16} /> Esporta PDF</Button></div>
     </div>
     <div className="filters chart-toolbar">
-      <Field label="Dentizione"><select value={dentition} onChange={event => { setDentition(event.target.value); setSelected([]); }}><option value="permanent">Permanente</option><option value="deciduous">Decidua</option><option value="mixed">Mista</option></select></Field>
+      <Field label="Dentizione"><select value={dentition} onChange={event => { setDentition(event.target.value); changeSelection([]); }}><option value="permanent">Permanente</option><option value="deciduous">Decidua</option><option value="mixed">Mista</option></select></Field>
       <Field label="Vista"><select value={view} onChange={event => setView(event.target.value)}><option value="both">Anatomia e superfici</option><option value="anatomy">Anatomica</option><option value="surfaces">Superfici</option></select></Field>
-      <Field label="Revisione"><select value={revision} onChange={event => { setRevision(event.target.value); setSelected([]); }}><option value="">Attuale</option>{latest.data?.history.map(item => <option value={item.number} key={item.id}>#{item.number} · {stamp(item.created)} · {item.author}</option>)}</select></Field>
+      <Field label="Revisione"><select value={revision} onChange={event => { setRevision(event.target.value); changeSelection([]); }}><option value="">Attuale</option>{latest.data?.history.map(item => <option value={item.number} key={item.id}>#{item.number} · {stamp(item.created)} · {item.author}</option>)}</select></Field>
       <Field label="Modalità"><select value={editing ? 'edit' : 'read'} onChange={event => setEditing(event.target.value === 'edit')} disabled={Boolean(revision)}><option value="edit">Modifica</option><option value="read">Sola lettura</option></select></Field>
-      <label className="check"><input type="checkbox" checked={multiple} onChange={event => { setMultiple(event.target.checked); if (!event.target.checked) setSelected(items => items.slice(-1)); }} /> Selezione multipla</label>
+      <label className="check"><input type="checkbox" checked={multiple} onChange={event => { setMultiple(event.target.checked); if (!event.target.checked) changeSelection(selected.slice(-1)); }} /> Selezione multipla</label>
       <Button title="Annulla modifica della rilevazione" aria-label="Annulla modifica della rilevazione" disabled={!editable || !undo.length} onClick={() => reverse(false)}><Undo2 size={16} /></Button>
       <Button title="Ripristina modifica della rilevazione" aria-label="Ripristina modifica della rilevazione" disabled={!editable || !redo.length} onClick={() => reverse(true)}><Redo2 size={16} /></Button>
       <Button aria-label="Riduci zoom" title="Riduci zoom" onClick={() => setZoom(value => Math.max(75, value - 25))}><Minus size={16} /></Button>
@@ -220,10 +242,11 @@ export function Odontogram({ patient }: { patient: Patient }) {
             {(before?.comment ?? '') !== (after?.comment ?? '') && <p>Commento: {before?.comment || '—'} → {after?.comment || '—'}</p>}</div>;
         })}</div>}
     </div>}
-    <div className="chart-phase-legend" aria-label="Legenda stato dei denti">
-      <span className="done"><Check size={14} /> Intervento effettuato</span>
-      <span className="planned"><Clock size={14} /> Da eseguire</span>
-      <span className="observed"><AlertCircle size={14} /> Condizione osservata</span>
+    <div className="chart-phase-legend" aria-label="Numero di denti per stato">
+      <span className="done"><Check size={14} /> Trattati · {count('performed')}</span>
+      <span className="planned"><Clock size={14} /> Da eseguire · {count('planned')}</span>
+      <span className="observed"><AlertCircle size={14} /> Osservati · {count('observed')}</span>
+      {focus && <button className="tooth-jump" type="button" onClick={() => document.getElementById('tooth-detail')?.scrollIntoView({ block: 'nearest' })}>Vai al dettaglio · {focus} ↓</button>}
     </div>
     {failed && <div className="stack"><ErrorBox error={save.error} /><div className="inline">
       {conflict ? <Button onClick={() => setDiscard(true)}>Ricarica ultima revisione</Button> : <Button onClick={flush}>Riprova salvataggio</Button>}
@@ -233,8 +256,8 @@ export function Odontogram({ patient }: { patient: Patient }) {
       <div className="chart-scroll">
         <div className="chart-canvas" style={{ width: `${zoom}%` }}>
           <div className="chart-orientation"><span>Destra del paziente</span><strong>FDI · {patient.firstName} {patient.lastName}</strong><span>Sinistra del paziente</span></div>
-          {rows.map((row, index) => <div key={row[0]} className="arc">
-            <p>{upper(row[0]) ? 'Arcata superiore' : 'Arcata inferiore'} {dentition === 'mixed' ? row[0] < 50 ? '· permanente' : '· decidua' : ''}</p>
+          {rows.map(row => <div key={row[0]} className={upper(row[0]) ? "arc" : "arc lower"}>
+            <p><b>Q{Math.floor(row[0] / 10)}</b>{upper(row[0]) ? 'Arcata superiore' : 'Arcata inferiore'} {dentition === 'mixed' ? row[0] < 50 ? '· permanente' : '· decidua' : ''}<b>Q{Math.floor(row[row.length - 1] / 10)}</b></p>
             <div className="teeth-row" style={{ gridTemplateColumns: `repeat(${row.length}, minmax(0, 1fr))` }}>
               {row.map((fdi, column) => {
                 const tooth = chart.find(tooth => tooth.fdi === fdi);
@@ -247,7 +270,7 @@ export function Odontogram({ patient }: { patient: Patient }) {
                 const hint = `${fdi} · ${toothName(fdi)} · ${items.map(item => `${conditionLabel(item.condition)} (${phaseLabel(item.phase)})`).join(', ') || 'Non valutato'}${tooth?.comment ? ' · Con commento' : ''}${updated ? ` · Ultima modifica ${stamp(updated)}` : ''}`;
                 const bridge = items.find(item => item.condition === 'bridge' && chart.find(tooth => tooth.fdi === row[column + 1])?.conditions.some(next => next.condition === 'bridge' && next.phase === item.phase));
                 return <div key={fdi} className={`tooth-cell ${column === row.length / 2 ? 'quadrant' : ''} ${bridge ? 'bridge' : ''} ${changes.includes(fdi) ? 'changed' : ''}`}>
-                  <button type="button" className="tooth-button" data-tone={tone} aria-label={hint} aria-pressed={selected.includes(fdi)} title={hint} onClick={() => select(fdi)}>
+                  <button type="button" className="tooth-button" data-selected={selected.includes(fdi)} data-tone={tone} aria-label={hint} aria-pressed={selected.includes(fdi)} title={hint} onClick={() => select(fdi)}>
                     <strong>{fdi}</strong>{view !== 'surfaces' && <Anatomy fdi={fdi} conditions={items} />}{view !== 'anatomy' && <SurfaceSvg fdi={fdi} conditions={items} />}
                     <span className="tooth-marks">
                       {done && <Check size={13} className="done" aria-hidden="true" />}
@@ -258,31 +281,60 @@ export function Odontogram({ patient }: { patient: Patient }) {
                   </button>
                 </div>;
               })}
-            </div>{index === rows.length - 1 && <small className="muted">Orientamento odontoiatrico · seleziona un dente per vedere il dettaglio</small>}
+            </div>
           </div>)}
         </div>
       </div>
-      {focus && <aside className="tooth-panel stack">
-        <div className="section-title"><h3>{focus} · {toothName(focus)}</h3><Button variant="ghost" onClick={() => setSelected([])}>Chiudi</Button></div>
-        {selected.length > 1 && <p className="muted">Selezionati: {selected.join(', ')}</p>}
-        <div className="tooth-preview"><Anatomy fdi={focus} conditions={focusedConditions} /><SurfaceSvg fdi={focus} conditions={focusedConditions} selected={condition.surfaces} toggle={editable ? surface => setCondition(item => ({ ...item, surfaces: item.surfaces.includes(surface) ? item.surfaces.filter(value => value !== surface) : [...item.surfaces, surface] })) : undefined} /></div>
-        <div className="stack tooth-comment">
-          {editable ? <Field label={`Commento sul dente ${focus}`}><textarea rows={3} maxLength={4000} value={focusedTooth?.comment ?? ''} onChange={event => updateComment(focus, event.target.value)} /></Field> :
-            <><h4>Commento sul dente {focus}</h4><p>{focusedTooth?.comment || 'Nessun commento'}</p></>}
+      {!focus && <p className="chart-tip">Seleziona un dente per vedere le rilevazioni{editable && ' o aggiungere una condizione'}.</p>}
+      {focus && <aside id="tooth-detail" className="tooth-panel" aria-label="Dettaglio dente">
+        <div className="tooth-heading">
+          <strong>{focus}</strong>
+          <div><h3>{toothName(focus)}</h3><small>{upper(focus) ? 'Superiore' : 'Inferiore'} · {[1,4,5,8].includes(Math.floor(focus / 10)) ? 'Destra' : 'Sinistra'} del paziente</small></div>
+          {selected.length > 1 && <b>Selezionati: {selected.join(', ')}</b>}
+          <div className="inline">
+            {!multiple && <>
+              <Button aria-label="Dente precedente" title="Dente precedente" disabled={position <= 0} onClick={() => select(order[position - 1])}><ChevronLeft size={17} /></Button>
+              <Button aria-label="Dente successivo" title="Dente successivo" disabled={position === order.length - 1} onClick={() => select(order[position + 1])}><ChevronRight size={17} /></Button>
+            </>}
+            <Button variant="ghost" aria-label="Chiudi dettaglio" title="Chiudi dettaglio" onClick={() => changeSelection([])}><X size={18} /></Button>
+          </div>
         </div>
-        <div>{focusedConditions.length ? focusedConditions.map((item, index) => <div key={index} className="condition-row">
-          <strong>{conditionLabel(item.condition)}</strong><small>{phaseLabel(item.phase)} · {rome(item.observed).toFormat('dd/MM/yyyy')}{item.surfaces.length ? ` · ${item.surfaces.join(', ')}` : ''}</small>{item.notes && <p>{item.notes}</p>}
-          {editable && <div className="inline"><Button variant="ghost" onClick={() => { setReplace(index); setCondition(item); }}>Modifica</Button><Button variant="ghost" onClick={() => remove(index)}>Rettifica</Button></div>}
-        </div>) : <p className="muted">Non valutato</p>}</div>
-        {editable && <div className="stack">
+        <div className="tooth-workspace">
+          <div className="tooth-map">
+            <h4>Superfici del {focus}</h4>
+        <div className="tooth-preview"><Anatomy fdi={focus} conditions={focusedConditions} /><SurfaceSvg fdi={focus} conditions={focusedConditions} selected={editable ? condition.surfaces : []} toggle={editable ? toggleSurface : undefined} /></div>
+
+            {editable && <div className="surface-keys">{toothSurfaces(focus).map(id =>
+              <button type="button" key={id} aria-pressed={condition.surfaces.includes(id)} onClick={() => toggleSurface(id)}><b>{id}</b>{surfaceNames[id]}</button>
+            )}</div>}
+          </div>
+        {editable && <div className="condition-editor"><h4>{replace !== undefined ? "Rettifica sul " + focus : selected.length > 1 ? "Nuova condizione su " + selected.length + " denti" : "Nuova condizione"}</h4>
           <Field label="Condizione"><select value={condition.condition} onChange={event => setCondition(item => ({ ...item, condition: event.target.value, phase: event.target.value === 'extraction' ? 'planned' : item.phase }))}>{Object.entries(dentalConditions).map(([id, [label]]) => <option key={id} value={id}>{label}</option>)}</select></Field>
           <Field label="Stato clinico"><select value={condition.phase} disabled={condition.condition === 'extraction'} onChange={event => setCondition(item => ({ ...item, phase: event.target.value }))}>{Object.entries(phases).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></Field>
           <Field label="Data della rilevazione"><input type="date" value={condition.observed} onChange={event => setCondition(item => ({ ...item, observed: event.target.value }))} /></Field>
           <Field label="Note cliniche"><textarea rows={2} maxLength={4000} value={condition.notes} onChange={event => setCondition(item => ({ ...item, notes: event.target.value }))} /></Field>
           {localError && <p role="alert" className="error">{localError}</p>}
-          <Button onClick={addCondition}>{replace === undefined ? 'Aggiungi condizione' : 'Applica rettifica'}</Button>
+          <small className="muted">Conferma la condizione per salvarla. Il commento sul dente si salva automaticamente.</small>
+          <Button variant="primary" onClick={addCondition}>{replace === undefined ? 'Aggiungi condizione' : 'Applica rettifica'}</Button>
+          {replace !== undefined && <Button onClick={() => { setReplace(undefined); setCondition(blankCondition()); setLocalError(undefined); }}>Annulla rettifica</Button>}
         </div>}
+
+          <div className="tooth-record">
+            <h4>Rilevazioni · {focusedConditions.length}</h4>
+        <div>{focusedConditions.length ? focusedConditions.map((item, index) => <div key={index} className="condition-row">
+          <strong>{conditionLabel(item.condition)}</strong><small>{phaseLabel(item.phase)} · {rome(item.observed).toFormat('dd/MM/yyyy')}{item.surfaces.length ? ` · ${item.surfaces.join(', ')}` : ''}</small>{item.notes && <p>{item.notes}</p>}
+          {editable && <div className="inline"><Button variant="ghost" onClick={() => { setReplace(index); setCondition(item); setLocalError(undefined); }}>Modifica</Button><Button variant="ghost" onClick={() => remove(index)}>Rimuovi</Button></div>}
+        </div>) : <p className="muted">Non valutato</p>}</div>
+
+        <div className="stack tooth-comment">
+          {editable ? <Field label={`Commento sul dente ${focus}`}><textarea rows={2} maxLength={4000} value={focusedTooth?.comment ?? ''} onChange={event => updateComment(focus, event.target.value)} /></Field> :
+            <><h4>Commento sul dente {focus}</h4><p>{focusedTooth?.comment || 'Nessun commento'}</p></>}
+        </div>
+
         <details><summary>Storico delle revisioni</summary>{latest.data?.history.length ? latest.data.history.map(item => <Button key={item.id} variant="ghost" onClick={() => setRevision(String(item.number))}>#{item.number} · {stamp(item.created)} · {item.author}</Button>) : <p className="muted">Nessuna revisione salvata.</p>}</details>
+
+          </div>
+        </div>
       </aside>}
     </div>
     {discard && <Confirm title="Scartare le modifiche locali?" description="Le modifiche non registrate andranno perse. Le revisioni salvate resteranno disponibili." action="Scarta modifiche" onClose={() => setDiscard(false)} onConfirm={discardDraft} />}

@@ -112,6 +112,14 @@ try {
   await page.getByText('Commento dimostrativo del paziente.', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Panoramica', exact: true }).click();
   await page.getByRole('button', { name: /^16 · Primo molare/ }).click();
+  await page.getByLabel('Note cliniche', { exact: true }).fill('Prova dente 16');
+  await page.getByRole('button', { name: 'Dente successivo' }).click();
+  assert.equal(await page.getByLabel('Note cliniche', { exact: true }).inputValue(), '');
+  await page.getByRole('button', { name: 'Dente precedente' }).click();
+  assert.equal(await page.getByLabel('Note cliniche', { exact: true }).inputValue(), 'Prova dente 16');
+  await page.getByLabel('Note cliniche', { exact: true }).fill('');
+  await page.getByRole('button', { name: 'Mesiale', exact: false }).click();
+  await page.getByRole('button', { name: 'Mesiale', exact: false }).click();
   await page.getByLabel('Condizione', { exact: true }).selectOption('filling');
   await page.getByLabel('Stato clinico', { exact: true }).selectOption('performed');
   await page.getByRole('button', { name: 'Superficie O', exact: true }).click();
@@ -119,6 +127,14 @@ try {
   await page.getByText('Odontogramma aggiornato', { exact: true }).waitFor();
   const treated = page.getByRole('button', { name: /^16 · Primo molare · Otturazione \(Effettuato\)/ });
   assert.equal(await treated.getAttribute('data-tone'), 'done');
+  if (process.env.STUDIO_PREVIEW) {
+    const chart = page.locator('.odontogram');
+    const style = '.app-header,.toast { visibility:hidden !important; }';
+    await chart.screenshot({ path: 'release/odontogramma.png', style });
+    await page.setViewportSize({ width: 1038, height: 820 });
+    await chart.screenshot({ path: 'release/odontogramma-compatto.png', style });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  }
   const firstStored = Promise.withResolvers();
   const release = Promise.withResolvers();
   let intercepted = false;

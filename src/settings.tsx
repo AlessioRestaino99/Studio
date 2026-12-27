@@ -139,7 +139,7 @@ export function SettingsPage({ settings, restored }: { settings: Settings; resto
           <Button disabled={!file || password.length < 12 || backup.isPending} variant="danger" onClick={() => setConfirm(true)}>Ripristina backup</Button>
           {backup.error && <ErrorBox error={backup.error} />}
         </section>
-        <section className="card"><h2>Informazioni</h2><p>Studio · Gestionale odontoiatrico locale · Versione 1.5</p><p className="muted">Fuso orario: Europe/Rome. Database attivo: {settings.databaseName}.</p></section>
+        <section className="card"><h2>Informazioni</h2><p>Studio · Gestionale odontoiatrico locale · Versione 1.6</p><p className="muted">Fuso orario: Europe/Rome. Database attivo: {settings.databaseName}.</p></section>
       </div>
     </div>
     <section className="card stack settings-types"><h2>Tipologie di appuntamento</h2>{types.isPending && <Loading />}{types.error && <ErrorBox error={types.error} />}<TypeRow save={saveType} />{types.data?.map(type => <TypeRow key={`${type.id}:${type.name}:${type.archived}`} type={type} save={saveType} />)}</section>
