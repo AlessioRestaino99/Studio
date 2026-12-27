@@ -1,4 +1,4 @@
-﻿param([switch]$Stop, [switch]$Choose, [switch]$Install)
+﻿param([switch]$Stop, [switch]$Install)
 
 $ErrorActionPreference = 'Stop'
 $runtime = Join-Path $PSScriptRoot 'StudioServer.exe'
@@ -6,7 +6,6 @@ $homePath = Join-Path $env:LOCALAPPDATA 'Studio'
 $defaultData = Join-Path $homePath 'Dati'
 $defaultDb = Join-Path $defaultData 'studio.sqlite'
 $config = Join-Path $homePath 'studio.env'
-$recentPath = Join-Path $homePath 'database-recenti.json'
 $activePath = Join-Path $homePath 'database-attivo.json'
 $browserProfile = Join-Path $homePath 'BrowserApp'
 
@@ -115,76 +114,6 @@ function New-StudioDatabase([string]$path) {
     return $window.ShowDialog()
 }
 
-function Select-Database([string[]]$paths) {
-    $picker = [Windows.Markup.XamlReader]::Parse(@"
-<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Title="Studio | Database" Width="700" Height="525" MinWidth="560" MinHeight="400" WindowStartupLocation="CenterScreen" Background="#F2F7F9" FontFamily="Segoe UI" FontSize="15" Foreground="#12334C">
- <Window.Resources>
-  <Style TargetType="Button">
-   <Setter Property="Background" Value="White"/><Setter Property="Foreground" Value="#00695F"/><Setter Property="Cursor" Value="Hand"/>
-   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-    <Border Name="Surface" Background="{TemplateBinding Background}" CornerRadius="8" Padding="18,12"><ContentPresenter HorizontalAlignment="Center"/></Border>
-    <ControlTemplate.Triggers>
-     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Opacity" Value=".78"/></Trigger>
-     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value=".45"/></Trigger>
-    </ControlTemplate.Triggers>
-   </ControlTemplate></Setter.Value></Setter>
-  </Style>
- </Window.Resources>
- <DockPanel Margin="30,26">
-  <StackPanel DockPanel.Dock="Top">
-   <TextBlock Name="Today" FontSize="13" FontWeight="Bold" Foreground="#007569"/>
-   <TextBlock Text="Con quale database vuoi lavorare?" FontSize="26" FontWeight="SemiBold" Margin="0,9"/>
-   <TextBlock Name="Summary" Foreground="#506779" Margin="0,0,0,17"/>
-  </StackPanel>
-  <DockPanel DockPanel.Dock="Bottom" Margin="0,18,0,0">
-   <Button Name="Browse" Content="Sfoglia..." DockPanel.Dock="Left"/>
-   <Button Name="New" Content="+  Nuovo database" Margin="10,0" DockPanel.Dock="Left"/>
-   <Button Name="Open" Content="Apri database" Background="#006F65" Foreground="White" IsDefault="True" HorizontalAlignment="Right"/>
-  </DockPanel>
-  <ListBox Name="Recent" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
-   <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem">
-    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
-     <Border Name="Card" Background="White" Padding="16,12" Margin="0,0,6,8" CornerRadius="10" BorderBrush="#DBE6EA" BorderThickness="2">
-      <StackPanel><TextBlock Text="{Binding Name}" FontSize="17" FontWeight="SemiBold"/><TextBlock Text="{Binding FullName}" ToolTip="{Binding FullName}" TextTrimming="CharacterEllipsis" Foreground="#536B7D" FontSize="13" Margin="0,4,0,0"/></StackPanel>
-     </Border>
-     <ControlTemplate.Triggers>
-      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Card" Property="Background" Value="#F8FCFC"/></Trigger>
-      <Trigger Property="IsSelected" Value="True"><Setter TargetName="Card" Property="BorderBrush" Value="#008779"/><Setter TargetName="Card" Property="Background" Value="#E3F6F2"/></Trigger>
-     </ControlTemplate.Triggers>
-    </ControlTemplate></Setter.Value></Setter>
-   </Style></ListBox.ItemContainerStyle>
-  </ListBox>
- </DockPanel>
-</Window>
-"@)
-    $picker.Icon = [Windows.Media.Imaging.BitmapFrame]::Create([Uri](Join-Path $PSScriptRoot 'Studio.ico'))
-    $picker.FindName('Today').Text = 'STUDIO     /     ' + (Get-Date -Format 'dddd dd MMMM yyyy').ToUpper()
-    $list = $picker.FindName('Recent')
-    foreach ($item in $paths) { [void]$list.Items.Add([IO.FileInfo]::new($item)) }
-    $picker.FindName('Summary').Text = if ($list.Items.Count) { "Database collegati e disponibili: $($list.Items.Count). Seleziona un file per continuare." } else { 'Nessun database collegato. Scegli un file esistente o creane uno nuovo.' }
-    $picker.FindName('Open').IsEnabled = $list.Items.Count -gt 0
-    if ($list.Items.Count) { $list.SelectedIndex = 0 }
-    $select = { if ($list.SelectedItem) { $picker.Tag = $list.SelectedItem.FullName; $picker.DialogResult = $true } }
-    $picker.FindName('Open').Add_Click($select)
-    $list.Add_MouseDoubleClick($select)
-    $picker.FindName('Browse').Add_Click({
-        $file = [Microsoft.Win32.OpenFileDialog]::new()
-        $file.Filter = 'Database Studio (*.sqlite;*.sqlite3;*.db)|*.sqlite;*.sqlite3;*.db|Tutti i file (*.*)|*.*'
-        if ($file.ShowDialog($picker)) { $picker.Tag = $file.FileName; $picker.DialogResult = $true }
-    })
-    $picker.FindName('New').Add_Click({
-        $file = [Microsoft.Win32.SaveFileDialog]::new()
-        $file.Filter = 'Database Studio (*.sqlite)|*.sqlite'
-        $file.InitialDirectory = $defaultData
-        $file.OverwritePrompt = $false
-        if ($file.ShowDialog($picker)) {
-            if (Test-Path -LiteralPath $file.FileName) { Show-Error 'File già esistente. Scegli un altro nome.' }
-            elseif (New-StudioDatabase $file.FileName) { $picker.Tag = $file.FileName; $picker.DialogResult = $true }
-        }
-    })
-    if ($picker.ShowDialog()) { return $picker.Tag }
-}
-
 function Find-AppBrowser {
     foreach ($root in @(${env:ProgramFiles(x86)}, $env:ProgramFiles, $env:LOCALAPPDATA)) {
         if (-not $root) { continue }
@@ -202,7 +131,6 @@ function Open-App([string]$browser, [string]$url) {
     $arguments = '"--user-data-dir=' + $browserProfile + '" --app="' + $url +
         '" --no-first-run --no-default-browser-check --disable-background-networking --disable-sync --disable-extensions'
     Start-Process -FilePath $browser -ArgumentList $arguments
-    Set-Content -LiteralPath $dayPath -Value $today
 }
 
 function Close-AppWindows {
@@ -250,21 +178,15 @@ try {
     $browser = Find-AppBrowser
     if (-not $browser) { throw 'Installa Microsoft Edge o Google Chrome per aprire la finestra Studio.' }
     [void](New-Item -ItemType Directory -Force -Path $defaultData)
-    $recent = @(Read-Json $recentPath | Where-Object { $_ -is [string] -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -Unique -First 8)
-    $dayPath = Join-Path $homePath 'ultima-apertura.txt'
-    $today = Get-Date -Format 'yyyy-MM-dd'
-    $last = Get-Content -LiteralPath $dayPath -ErrorAction SilentlyContinue
-    $available = @($recent + $defaultDb | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -Unique)
-    $database = if ($Choose -or $last -ne $today -or -not $recent.Count) {
-        Select-Database $available
-    } else { $recent[0] }
-    if (-not $database) { exit 0 }
-    $database = [IO.Path]::GetFullPath($database)
+    $database = $defaultDb
+    if (-not (Test-Path -LiteralPath $database -PathType Leaf)) {
+        throw "Database di Studio non trovato in $database. Verifica il file prima di riaprire Studio."
+    }
 
     $active = Read-Json $activePath
     if (Get-StudioProcess) {
-        if ($active -and $active.database -eq $database) {
-            $url = Get-StudioUrl $active.work
+        if ($active -and $active.database -eq $database -and $active.work -eq $defaultData) {
+            $url = Get-StudioUrl $defaultData
             if ($url) { Open-App $browser $url; exit 0 }
         }
         Close-AppWindows
@@ -272,16 +194,8 @@ try {
     }
 
     $work = $defaultData
-    if ($database -ne $defaultDb) {
-        $hasher = [Security.Cryptography.SHA256]::Create()
-        try { $id = [BitConverter]::ToString($hasher.ComputeHash([Text.Encoding]::UTF8.GetBytes($database.ToUpperInvariant()))).Replace('-', '') }
-        finally { $hasher.Dispose() }
-        $work = Join-Path $homePath ('Profili\' + $id)
-        [void](New-Item -ItemType Directory -Force -Path $work)
-    }
     Remove-Item -LiteralPath (Join-Path $work 'studio-port.txt'), (Join-Path $work 'studio-stop.txt') -ErrorAction SilentlyContinue
     @{ database = $database; work = $work } | ConvertTo-Json | Set-Content -LiteralPath $activePath -Encoding UTF8
-    $env:STUDIO_DB_FILE = $database
     $env:STUDIO_DATA = $work
     $env:STUDIO_CONFIG = $config
     $env:STUDIO_DESKTOP = '1'
@@ -291,8 +205,6 @@ try {
     for ($attempt = 0; $attempt -lt 80; $attempt++) {
         $url = Get-StudioUrl $work
         if ($url) {
-            $recent = @($database) + @($recent | Where-Object { $_ -ne $database })
-            ConvertTo-Json -InputObject @($recent | Select-Object -First 8) | Set-Content -LiteralPath $recentPath -Encoding UTF8
             Open-App $browser $url
             exit 0
         }

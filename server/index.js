@@ -9,8 +9,10 @@ async function serve() {
   const config = process.env.STUDIO_CONFIG || '.env';
   if (existsSync(config)) process.loadEnvFile(config);
   const desktop = process.env.STUDIO_DESKTOP === '1';
-  const app = await createApp();
   const work = process.env.STUDIO_DATA || './data';
+  const databaseFile = desktop ? join(work, 'studio.sqlite') : process.env.STUDIO_DB_FILE;
+  if (desktop && !existsSync(databaseFile)) throw new Error('Database di Studio non trovato');
+  const app = await createApp({ databaseFile });
   const stopFile = join(work, 'studio-stop.txt');
   const portFile = join(work, 'studio-port.txt');
   let stopTimer;

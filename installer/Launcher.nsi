@@ -8,7 +8,6 @@ SilentInstall silent
 
 Section
   ${GetParameters} $0
-  StrCmp $0 "-Choose" run
   StrCmp $0 "-Stop" run
   StrCmp $0 "-Install" run
   StrCpy $0 ""

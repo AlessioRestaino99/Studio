@@ -68,7 +68,7 @@ Section "Studio"
   CreateDirectory "$SMPROGRAMS\Studio"
   CreateShortcut "$DESKTOP\Studio.lnk" "$INSTDIR\Studio.exe" '' "$INSTDIR\Studio.ico" 0
   CreateShortcut "$SMPROGRAMS\Studio\Studio.lnk" "$INSTDIR\Studio.exe" '' "$INSTDIR\Studio.ico" 0
-  CreateShortcut "$SMPROGRAMS\Studio\Scegli database.lnk" "$INSTDIR\Studio.exe" '-Choose' "$INSTDIR\Studio.ico" 0
+  Delete "$SMPROGRAMS\Studio\Scegli database.lnk"
   CreateShortcut "$SMPROGRAMS\Studio\Arresta Studio.lnk" "$INSTDIR\Studio.exe" '-Stop' "$INSTDIR\Studio.ico" 0
   CreateShortcut "$SMPROGRAMS\Studio\Disinstalla Studio.lnk" "$INSTDIR\Disinstalla.exe"
   WriteRegStr HKCU "Software\StudioOdontoiatrico" "InstallDir" "$INSTDIR"

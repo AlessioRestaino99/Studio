@@ -3,7 +3,6 @@ import cookie from '@fastify/cookie';
 import { argon2id, argon2Verify } from 'hash-wasm';
 import { and, asc, desc, eq, gt, isNull, lt, ne } from 'drizzle-orm';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { spawn } from 'node:child_process';
 import { createReadStream, existsSync, readdirSync } from 'node:fs';
 import { basename, extname, resolve } from 'node:path';
 import { DateTime } from 'luxon';
@@ -40,8 +39,6 @@ export async function createApp({
   const app = Fastify({ bodyLimit: 2 * 1024 * 1024, logger: { level: 'error' } });
   await app.register(cookie);
   const config = () => JSON.parse(db.select().from(settings).where(eq(settings.id, 'studio')).get().value);
-  const launcher = resolve('Studio.exe');
-  const desktop = process.platform === 'win32' && process.env.STUDIO_DESKTOP === '1' && existsSync(launcher);
   const log = (userId, action, subject = null, tx = db) => tx.insert(audit).values({ id: randomUUID(), userId, action, subject, created: now() }).run();
   const getPatient = patientId => db.select().from(patients).where(eq(patients.id, patientId)).get() ?? fail(404, 'Paziente non trovato');
   const getAppointment = appointmentId => db.select().from(appointments).where(and(eq(appointments.id, appointmentId), isNull(appointments.deleted))).get() ?? fail(404, 'Appuntamento non trovato');
@@ -405,7 +402,7 @@ export async function createApp({
       return { version: revision, teeth: readChart(revision), history: [revision, ...history], toothDates: chartDates(revision) };
     });
   });
-  app.get('/api/settings', async () => ({ ...config(), accessMode: accessMode(), desktop, databaseName: basename(store.file), automaticAvailable: Boolean(backupKey && backupKey.length >= 12) }));
+  app.get('/api/settings', async () => ({ ...config(), accessMode: accessMode(), databaseName: basename(store.file), automaticAvailable: Boolean(backupKey && backupKey.length >= 12) }));
   app.put('/api/settings', async request => {
     const value = input.settingsInput.parse(request.body);
     if (value.autoBackup && !(backupKey && backupKey.length >= 12)) fail(400, 'Configura STUDIO_BACKUP_KEY per abilitare i backup automatici');
@@ -413,19 +410,7 @@ export async function createApp({
       tx.update(settings).set({ value: JSON.stringify(value) }).where(eq(settings.id, 'studio')).run();
       log(request.userId, 'settings.update', null, tx);
     });
-    return { ...value, accessMode: accessMode(), desktop, databaseName: basename(store.file), automaticAvailable: Boolean(backupKey && backupKey.length >= 12) };
-  });
-  app.post('/api/desktop/choose', async (_request, reply) => {
-    if (!desktop) fail(404, 'Selettore desktop non disponibile');
-    const child = spawn(launcher, ['-Choose'], {
-      windowsHide: true, detached: true, stdio: 'ignore',
-    });
-    await new Promise((resolve, reject) => {
-      child.once('spawn', resolve);
-      child.once('error', reject);
-    });
-    child.unref();
-    return reply.code(204).send();
+    return { ...value, accessMode: accessMode(), databaseName: basename(store.file), automaticAvailable: Boolean(backupKey && backupKey.length >= 12) };
   });
   app.post('/api/backup', async (request, reply) => {
     const { password } = z.object({ password: backupPass }).parse(request.body);

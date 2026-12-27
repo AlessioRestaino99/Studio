@@ -227,6 +227,7 @@ for (const encrypted of [true, false]) {
       }
       const settings = () => app.inject({ url: '/api/settings', headers });
       assert.equal((await settings()).json().accessMode, encrypted ? 'encrypted' : 'open');
+      assert.equal((await app.inject({ method: 'POST', url: '/api/desktop/choose', headers, payload: {} })).statusCode, 404);
       const backup = await app.inject({ method: 'POST', url: '/api/backup', headers, payload: { password: backupPassword } });
       assert.equal(backup.statusCode, 200);
       const restore = await app.inject({ method: 'POST', url: '/api/backup/restore', headers,
