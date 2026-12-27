@@ -38,13 +38,13 @@ Function .onInit
 FunctionEnd
 
 Function LaunchStudio
-  Exec '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$INSTDIR\Avvia-Studio.ps1"'
+  Exec '"$INSTDIR\Studio.exe"'
 FunctionEnd
 
 Section "Studio"
   SetShellVarContext current
   IfFileExists "$INSTDIR\Avvia-Studio.ps1" 0 copy_files
-    ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$INSTDIR\Avvia-Studio.ps1" -Stop' $0
+    ExecWait '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$INSTDIR\Avvia-Studio.ps1" -Stop' $0
     IntCmp $0 0 copy_files
     MessageBox MB_ICONSTOP "Impossibile arrestare Studio. Chiudi il server e riprova."
     Abort
@@ -53,7 +53,7 @@ Section "Studio"
   File /r "${STAGE}\*.*"
   IfSilent silent_init interactive_init
   interactive_init:
-  ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$INSTDIR\Avvia-Studio.ps1" -Install' $0
+  ExecWait '"$INSTDIR\Studio.exe" -Install' $0
   Goto check_init
   silent_init:
   nsExec::ExecToLog /TIMEOUT=15000 '"$INSTDIR\StudioServer.exe" "$INSTDIR\app\index.mjs" --initialize-default "$LOCALAPPDATA\Studio\Dati"'
@@ -66,10 +66,10 @@ Section "Studio"
   database_ready:
   WriteUninstaller "$INSTDIR\Disinstalla.exe"
   CreateDirectory "$SMPROGRAMS\Studio"
-  CreateShortcut "$DESKTOP\Studio.lnk" "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$INSTDIR\Avvia-Studio.ps1"' "$INSTDIR\Studio.ico" 0
-  CreateShortcut "$SMPROGRAMS\Studio\Studio.lnk" "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$INSTDIR\Avvia-Studio.ps1"' "$INSTDIR\Studio.ico" 0
-  CreateShortcut "$SMPROGRAMS\Studio\Scegli database.lnk" "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$INSTDIR\Avvia-Studio.ps1" -Choose' "$INSTDIR\Studio.ico" 0
-  CreateShortcut "$SMPROGRAMS\Studio\Arresta Studio.lnk" "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$INSTDIR\Avvia-Studio.ps1" -Stop' "$INSTDIR\Studio.ico" 0
+  CreateShortcut "$DESKTOP\Studio.lnk" "$INSTDIR\Studio.exe" '' "$INSTDIR\Studio.ico" 0
+  CreateShortcut "$SMPROGRAMS\Studio\Studio.lnk" "$INSTDIR\Studio.exe" '' "$INSTDIR\Studio.ico" 0
+  CreateShortcut "$SMPROGRAMS\Studio\Scegli database.lnk" "$INSTDIR\Studio.exe" '-Choose' "$INSTDIR\Studio.ico" 0
+  CreateShortcut "$SMPROGRAMS\Studio\Arresta Studio.lnk" "$INSTDIR\Studio.exe" '-Stop' "$INSTDIR\Studio.ico" 0
   CreateShortcut "$SMPROGRAMS\Studio\Disinstalla Studio.lnk" "$INSTDIR\Disinstalla.exe"
   WriteRegStr HKCU "Software\StudioOdontoiatrico" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\StudioOdontoiatrico" "DisplayName" "Studio - Gestionale odontoiatrico"
@@ -81,7 +81,7 @@ SectionEnd
 
 Section "Uninstall"
   SetShellVarContext current
-  ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$INSTDIR\Avvia-Studio.ps1" -Stop' $0
+  ExecWait '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$INSTDIR\Avvia-Studio.ps1" -Stop' $0
   IntCmp $0 0 remove_files
   MessageBox MB_ICONSTOP "Impossibile arrestare Studio. Chiudi il server e riprova."
   Abort
@@ -94,6 +94,7 @@ Section "Uninstall"
   RMDir "$SMPROGRAMS\Studio"
   Delete "$INSTDIR\Avvia-Studio.ps1"
   Delete "$INSTDIR\StudioServer.exe"
+  Delete "$INSTDIR\Studio.exe"
   Delete "$INSTDIR\Studio.ico"
   Delete "$INSTDIR\Disinstalla.exe"
   RMDir /r "$INSTDIR\app"

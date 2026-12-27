@@ -40,7 +40,7 @@ export async function createApp({
   const app = Fastify({ bodyLimit: 2 * 1024 * 1024, logger: { level: 'error' } });
   await app.register(cookie);
   const config = () => JSON.parse(db.select().from(settings).where(eq(settings.id, 'studio')).get().value);
-  const launcher = resolve('Avvia-Studio.ps1');
+  const launcher = resolve('Studio.exe');
   const desktop = process.platform === 'win32' && process.env.STUDIO_DESKTOP === '1' && existsSync(launcher);
   const log = (userId, action, subject = null, tx = db) => tx.insert(audit).values({ id: randomUUID(), userId, action, subject, created: now() }).run();
   const getPatient = patientId => db.select().from(patients).where(eq(patients.id, patientId)).get() ?? fail(404, 'Paziente non trovato');
@@ -417,8 +417,7 @@ export async function createApp({
   });
   app.post('/api/desktop/choose', async (_request, reply) => {
     if (!desktop) fail(404, 'Selettore desktop non disponibile');
-    const powershell = resolve(process.env.SystemRoot || 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe');
-    const child = spawn(powershell, ['-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', launcher, '-Choose'], {
+    const child = spawn(launcher, ['-Choose'], {
       windowsHide: true, detached: true, stdio: 'ignore',
     });
     await new Promise((resolve, reject) => {

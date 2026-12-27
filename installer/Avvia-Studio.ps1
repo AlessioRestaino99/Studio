@@ -39,8 +39,23 @@ function Stop-Studio {
 }
 
 function Show-Error([string]$message) {
-    [void][System.Windows.Forms.MessageBox]::Show($message, 'Studio',
-        [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Error)
+    $dialog = [Windows.Forms.Form]::new()
+    $dialog.Text = 'Studio'
+    $dialog.Icon = [Drawing.Icon]::new((Join-Path $PSScriptRoot 'Studio.ico'))
+    $dialog.StartPosition = 'CenterScreen'
+    $dialog.ClientSize = [Drawing.Size]::new(480,165)
+    $dialog.FormBorderStyle = 'FixedDialog'
+    $dialog.MaximizeBox = $false
+    $label = [Windows.Forms.Label]::new()
+    $label.SetBounds(18,18,444,94)
+    $label.Text = $message
+    $ok = [Windows.Forms.Button]::new()
+    $ok.SetBounds(355,118,104,32)
+    $ok.Text = 'OK'
+    $ok.DialogResult = 'OK'
+    $dialog.Controls.AddRange(@($label,$ok))
+    $dialog.AcceptButton = $ok
+    try { [void]$dialog.ShowDialog() } finally { $dialog.Dispose() }
 }
 
 function New-StudioDatabase([string]$path) {
@@ -62,6 +77,7 @@ function New-StudioDatabase([string]$path) {
  </StackPanel>
 </Window>
 "@)
+    $window.Icon = [Windows.Media.Imaging.BitmapFrame]::Create([Uri](Join-Path $PSScriptRoot 'Studio.ico'))
     $window.FindName('FileName').Text = $path
     $protect = $window.FindName('Protect')
     $protect.Add_Click({
@@ -141,6 +157,7 @@ function Select-Database([string[]]$paths) {
  </DockPanel>
 </Window>
 "@)
+    $picker.Icon = [Windows.Media.Imaging.BitmapFrame]::Create([Uri](Join-Path $PSScriptRoot 'Studio.ico'))
     $picker.FindName('Today').Text = 'STUDIO     /     ' + (Get-Date -Format 'dddd dd MMMM yyyy').ToUpper()
     $list = $picker.FindName('Recent')
     foreach ($item in $paths) { [void]$list.Items.Add([IO.FileInfo]::new($item)) }
@@ -201,10 +218,9 @@ function Close-AppWindows {
 }
 
 function Get-StudioUrl([string]$work) {
-    if (-not (Get-StudioProcess)) { return }
     $portFile = Join-Path $work 'studio-port.txt'
     if (-not (Test-Path -LiteralPath $portFile)) { return }
-    $port = (Get-Content -LiteralPath $portFile -Raw).Trim()
+    $port = ([string](Get-Content -LiteralPath $portFile -Raw -ErrorAction SilentlyContinue)).Trim()
     if ($port -notmatch '^\d{1,5}$') { return }
     $url = "http://127.0.0.1:$port"
     try {
@@ -272,7 +288,7 @@ try {
     $started = Start-Process -FilePath $runtime -ArgumentList 'app\index.mjs' -WorkingDirectory $PSScriptRoot -WindowStyle Hidden -PassThru `
         -RedirectStandardOutput (Join-Path $work 'studio-output.log') `
         -RedirectStandardError (Join-Path $work 'studio-error.log')
-    for ($attempt = 0; $attempt -lt 32; $attempt++) {
+    for ($attempt = 0; $attempt -lt 80; $attempt++) {
         $url = Get-StudioUrl $work
         if ($url) {
             $recent = @($database) + @($recent | Where-Object { $_ -ne $database })
@@ -283,7 +299,7 @@ try {
         if ($started.HasExited) { break }
         Start-Sleep -Milliseconds 250
     }
-    throw "Impossibile aprire il database. Consulta studio-error.log in $work."
+    throw "Il server di Studio non risponde. Consulta studio-error.log in $work."
 } catch {
     if ($Stop) { exit 1 }
     Add-Type -AssemblyName System.Windows.Forms

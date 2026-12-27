@@ -76,6 +76,7 @@ try {
     });
   }
   const prefix = process.platform === 'win32' ? '/' : '-';
+  execFileSync(nsis, [prefix + 'DSTAGE=' + stage, join(root, 'installer/Launcher.nsi')], { stdio: 'inherit' });
   execFileSync(nsis, [`${prefix}DVERSION=${version}`, `${prefix}DSTAGE=${stage}`, `${prefix}DOUTPUT=${output}`, join(root, 'installer/Studio.nsi')], { stdio: 'inherit' });
   const bytes = await readFile(output);
   await writeFile(`${output}.sha256`, `${createHash('sha256').update(bytes).digest('hex')}  Studio-Setup-${version}-x64.exe\n`);

@@ -26,7 +26,7 @@ Apri **http://127.0.0.1:3000**. Il database persiste nel volume `studio-data`. `
 
 ### Installer Windows
 
-Su **Windows 10 o 11 x64**, apri `Studio-Setup-1.5.0-x64.exe` e poi fai doppio clic sull'icona del sorriso **Studio** sul desktop. Lo stesso collegamento è disponibile nel menu Start. L'installer non richiede Node.js, npm o diritti di amministratore. Studio usa Microsoft Edge in modalità app o, se Edge non è disponibile, Google Chrome nella stessa modalità. La finestra ha un profilo separato e non mostra schede o barra degli indirizzi. Il collegamento **Arresta Studio** termina il server locale; chiudere la finestra non lo arresta.
+Su **Windows 10 o 11 x64**, apri `Studio-Setup-1.5.1-x64.exe` e poi fai doppio clic sull'icona del sorriso **Studio** sul desktop. Lo stesso collegamento è disponibile nel menu Start. L'installer non richiede Node.js, npm o diritti di amministratore. Studio usa Microsoft Edge in modalità app o, se Edge non è disponibile, Google Chrome nella stessa modalità. La finestra ha un profilo separato e non mostra schede o barra degli indirizzi. Il collegamento **Arresta Studio** termina il server locale; chiudere la finestra non lo arresta.
 
 L'installer crea il database predefinito in `%LOCALAPPDATA%\Studio\Dati\studio.sqlite` se non esiste. Durante la creazione scegli se cifrare il file. La cifratura (SQLCipher tramite SQLite3 Multiple Ciphers) è preselezionata e richiede una password di almeno 12 caratteri, da confermare e conservare separatamente. Se la disattivi, il file è in chiaro e l'accesso locale è immediato. Le installazioni silenziose mantengono la configurazione iniziale con PIN. Gli aggiornamenti preservano i database esistenti e le loro credenziali.
 
