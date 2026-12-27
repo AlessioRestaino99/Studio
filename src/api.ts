@@ -43,7 +43,7 @@ export interface Appointment {
 }
 export interface Settings {
   name: string; operator: string; logo: string; days: number[]; opening: string; closing: string;
-  duration: number; theme: 'light' | 'dark'; autoBackup: boolean; automaticAvailable: boolean; databaseName: string; accessMode: 'encrypted' | 'open' | 'legacy';
+  duration: number; theme: 'light' | 'dark'; autoBackup: boolean; automaticAvailable: boolean; databaseName: string; workingHoursOnly?: boolean; accessMode: 'encrypted' | 'open' | 'legacy';
 }
 export interface AppointmentType { id: string; name: string; archived: number }
 export interface Revision { id: string; number: number; author: string; created: string }

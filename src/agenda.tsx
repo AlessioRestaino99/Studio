@@ -49,6 +49,12 @@ export function Agenda({ open, settings }: { open: OpenAppointment; settings: Se
   const [editingId, setEditingId] = useState<string>();
   const cache = useQueryClient();
   const toast = useToast();
+  const workingHoursOnly = settings.workingHoursOnly ?? false;
+  const hours = useMutation({
+    mutationFn: (checked: boolean) => api<Pick<Settings, 'workingHoursOnly'>>('/settings/agenda', 'PATCH', { workingHoursOnly: checked }),
+    onSuccess: value => cache.setQueryData<Settings>(['settings'], current => current && { ...current, ...value }),
+    onError: error => toast(error.message, true),
+  });
   const query = useQuery({
     queryKey: ['appointments', range], enabled: Boolean(range),
     queryFn: () => api<Appointment[]>(`/appointments?${new URLSearchParams({ from: range!.start, to: range!.end })}`),
@@ -93,7 +99,13 @@ export function Agenda({ open, settings }: { open: OpenAppointment; settings: Se
           <Button variant="primary" aria-label="Nuovo appuntamento in agenda" title="Nuovo appuntamento" onClick={() => open(undefined, undefined, calendar.current ? `${rome(calendar.current.getApi().getDate().toISOString()).toISODate()}T${settings.opening}` : undefined)}><Plus size={18} /></Button>
         </div>
       </div>
-      <div className="calendar-period"><h2 aria-live="polite">{title || 'Calendario'}</h2><span className="muted">Europe/Rome</span></div>
+      <div className="calendar-period"><h2 aria-live="polite">{title || 'Calendario'}</h2>
+        {view.startsWith('timeGrid') && <label className="check calendar-hours">
+          <input type="checkbox" checked={workingHoursOnly} disabled={hours.isPending} onChange={event => hours.mutate(event.target.checked)} />
+          Solo orari di lavoro <span className="muted">({settings.opening}–{settings.closing})</span>
+        </label>}
+        <span className="muted">Europe/Rome</span>
+      </div>
       {filters && <div className="filters calendar-filters">
         <select aria-label="Filtra stato" value={status} onChange={event => setStatus(event.target.value)}><option value="">Tutti gli stati</option>{Object.entries(statuses).map(([key, [label]]) => <option value={key} key={key}>{label}</option>)}</select>
         <select aria-label="Filtra tipologia" value={type} onChange={event => setType(event.target.value)}><option value="">Tutte le tipologie</option>{types.data?.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select>
@@ -103,7 +115,7 @@ export function Agenda({ open, settings }: { open: OpenAppointment; settings: Se
       <Suspense fallback={<Loading />}><Calendar calendarRef={calendar} timeZone={zone} firstDay={1}
         initialView="timeGridWeek" headerToolbar={false}
         noEventsText="Nessun appuntamento" allDaySlot={false} nowIndicator handleWindowResize height="auto"
-        slotMinTime={settings.opening} slotMaxTime={settings.closing} businessHours={{ daysOfWeek: settings.days.map(day => day % 7), startTime: settings.opening, endTime: settings.closing }}
+        slotMinTime={workingHoursOnly ? settings.opening : '00:00:00'} slotMaxTime={workingHoursOnly ? settings.closing : '24:00:00'} businessHours={{ daysOfWeek: settings.days.map(day => day % 7), startTime: settings.opening, endTime: settings.closing }}
         selectable selectMirror editable={!editingId} eventDurationEditable eventResizableFromStart
         slotLabelFormat={{ hour: '2-digit', minute: '2-digit', hour12: false }} eventTimeFormat={{ hour: '2-digit', minute: '2-digit', hour12: false }}
         datesSet={info => {

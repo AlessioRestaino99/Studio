@@ -443,8 +443,13 @@ export async function createApp({
     });
   });
   app.get('/api/settings', async () => ({ ...config(), accessMode: accessMode(), databaseName: basename(store.file), automaticAvailable: Boolean(backupKey && backupKey.length >= 12) }));
+  app.patch('/api/settings/agenda', async request => {
+    const { workingHoursOnly } = z.object({ workingHoursOnly: z.boolean() }).parse(request.body);
+    db.update(settings).set({ value: JSON.stringify({ ...config(), workingHoursOnly }) }).where(eq(settings.id, 'studio')).run();
+    return { workingHoursOnly };
+  });
   app.put('/api/settings', async request => {
-    const value = input.settingsInput.parse(request.body);
+    const value = { ...input.settingsInput.parse(request.body), workingHoursOnly: config().workingHoursOnly ?? false };
     if (value.autoBackup && !(backupKey && backupKey.length >= 12)) fail(400, 'Configura STUDIO_BACKUP_KEY per abilitare i backup automatici');
     db.transaction(tx => {
       tx.update(settings).set({ value: JSON.stringify(value) }).where(eq(settings.id, 'studio')).run();

@@ -157,7 +157,9 @@ td { font-size:13px; }
 .calendar-segments [aria-pressed=true],.calendar-segments [aria-pressed=true]:hover { background:var(--surface); box-shadow:0 1px 3px #0f172a26; }
 .calendar-search { display:flex; align-items:center; gap:6px; border:1px solid var(--border); border-radius:8px; padding:0 7px; color:var(--muted); }
 .calendar-search input:not([type=checkbox]) { border:0; min-height:33px; width:clamp(70px,12vw,155px); padding:3px; }
-.calendar-period { padding:12px 15px; justify-content:space-between; }
+.calendar-period { padding:12px 15px; justify-content:space-between; flex-wrap:wrap; gap:12px; }
+.calendar-hours { margin-left:auto; cursor:pointer; font-size:14px; }
+.calendar-hours input { accent-color:var(--primary); cursor:pointer; }
 .calendar-period h2 { font-size:clamp(17px,2.1vw,25px); letter-spacing:-.04em; font-weight:650; }
 .calendar-period h2::first-letter { text-transform:uppercase; }
 .calendar-filters { padding:0 14px; }
