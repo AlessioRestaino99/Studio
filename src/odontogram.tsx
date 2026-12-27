@@ -11,17 +11,17 @@ const surfaceNames: Record<string, string> = { M: 'Mesiale', D: 'Distale', O: 'O
 const permanent = [[18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28], [48,47,46,45,44,43,42,41,31,32,33,34,35,36,37,38]];
 const primary = [[55,54,53,52,51,61,62,63,64,65], [85,84,83,82,81,71,72,73,74,75]];
 const regions = ['M8 9L21 23L21 42L8 54Q2 33 8 9Z', 'M52 9Q58 33 52 54L39 42L39 23Z', 'M21 23H39V42H21Z', 'M8 9Q30 0 52 9L39 23H21Z', 'M8 54L21 42H39L52 54Q30 64 8 54Z'];
-// Ellipse in percentages of the arch width. Keep the labels upright as the teeth turn.
+// Equal horizontal spacing keeps the molars accessible on a shallower arch.
 function archPosition(column: number, length: number, top: boolean) {
-  const offset = column - (length - 1) / 2;
-  const angle = offset * (length === 16 ? 10.4 : 16) * Math.PI / 180;
-  const radius = length === 16 ? 39 : 30;
-  const depth = radius * 0.84 * (1 - Math.cos(angle));
-  const tilt = Math.atan(0.84 * Math.tan(angle)) * (top ? 1 : -1);
+  const t = (2 * column + 1 - length) / (length - 1);
+  const halfWidth = length === 16 ? 43 : 31;
+  const rise = length === 16 ? 11 : 8;
+  const depth = rise * (0.75 * t ** 2 + 0.25 * t ** 4);
+  const slope = rise / halfWidth * (1.5 * t + t ** 3);
   return {
-    left: (50 + radius * Math.sin(angle)) + '%',
-    [top ? 'top' : 'bottom']: (12 + depth) + 'cqw',
-    '--tilt': tilt + 'rad',
+    left: (50 + halfWidth * t) + '%',
+    '--depth': depth + 'cqw',
+    '--tilt': Math.atan(slope) * (top ? 1 : -1) + 'rad',
   } as CSSProperties;
 }
 const conditionLabel = (key: string) => dentalConditions[key as keyof typeof dentalConditions]?.[0] ?? key;

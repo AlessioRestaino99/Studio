@@ -124,6 +124,8 @@ try {
   await page.getByLabel('Dentizione', { exact: true }).selectOption('permanent');
   const heights = () => page.locator('.teeth-row').first().locator('.tooth-button').evaluateAll(buttons =>
     buttons.map(button => button.getBoundingClientRect().y));
+  const archBox = await page.locator('.teeth-row').first().boundingBox();
+  assert.ok(archBox.height < archBox.width * 0.30, 'Arcata anatomica compatta');
   const curved = await heights();
   assert.ok(curved[0] > curved[7] && curved[15] > curved[8]);
   await layout.selectOption('flat');

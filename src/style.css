@@ -329,18 +329,19 @@ td { font-size:13px; }
 .curved .arc>p {
   position:absolute; inset:0; display:flex; align-items:center; justify-content:space-between;
   pointer-events:none; padding:0 3%; color:var(--muted); font-size:13px; font-weight:600;
-  margin:0; z-index:1; transform:translateY(17%);
+  margin:0; z-index:1; transform:translateY(26%);
 }
-.curved .lower>p { transform:translateY(-17%); }
-.curved .arc>p b { position:relative; top:-49%; font-size:12px; }
-.curved .lower>p b { top:49%; }
-.curved .teeth-row { display:block; position:relative; height:42cqw; }
-.curved [data-size="10"] .teeth-row { height:36cqw; }
+.curved .lower>p { transform:translateY(-26%); }
+.curved .arc>p b { position:relative; top:-61%; font-size:12px; }
+.curved .lower>p b { top:61%; }
+.curved .teeth-row { display:block; position:relative; height:calc(11cqw + var(--cell-height) + 1cqw); }
+.curved [data-size="10"] .teeth-row { height:calc(8cqw + var(--cell-height) + 1cqw); }
 .curved .tooth-cell {
-  position:absolute; width:5.25%; height:15cqw; border-left:0;
-  transform:translate(-50%,-50%) rotate(var(--tilt));
+  position:absolute; width:5.25%; height:var(--cell-height); border-left:0;
+  top:calc(.5cqw + var(--depth));
+  transform:translateX(-50%) rotate(var(--tilt));
 }
-.curved .lower .tooth-cell { transform:translate(-50%,50%) rotate(var(--tilt)); }
+.curved .lower .tooth-cell { top:auto; bottom:calc(.5cqw + var(--depth)); }
 .curved [data-size="10"] .tooth-cell { width:5.8%; }
 .curved .tooth-cell.quadrant:before { display:none; }
 .curved .tooth-button {
@@ -358,7 +359,9 @@ td { font-size:13px; }
 .curved .tooth-marks { flex:none; height:3cqw; width:4cqw; min-height:0; align-items:center; gap:0; }
 .curved .tooth-marks svg { max-width:1.9cqw; max-height:1.6cqw; }
 .curved .tooth-cell.bridge:after { left:85%; width:55%; right:auto; }
-.curved[data-view="both"] .tooth-cell { height:19cqw; }
+.curved { --cell-height:15cqw; }
+.curved[data-view="both"] { --cell-height:19cqw; }
+.curved[data-view="surfaces"] { --cell-height:12cqw; }
 .curved .tooth-button[data-selected=true] strong { color:var(--accent); background:transparent; }
 .curved .tooth-button[data-selected=true] { box-shadow:inset 0 0 0 2px var(--accent); }
 .curved .tooth-button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
