@@ -1,9 +1,11 @@
 {
   "name": "studio-odontoiatrico",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.16" },
+  "engines": {
+    "node": ">=22.16"
+  },
   "scripts": {
     "dev": "concurrently -k \"node --watch server/index.js\" \"vite\"",
     "build": "tsc --noEmit && vite build",
@@ -27,6 +29,7 @@
     "@radix-ui/react-dialog": "^1.1.15",
     "@tanstack/react-query": "^5.90.0",
     "better-sqlite3": "^12.0.0",
+    "better-sqlite3-multiple-ciphers": "13.2.0",
     "class-variance-authority": "^0.7.1",
     "date-fns": "^4.1.0",
     "drizzle-orm": "^0.45.0",

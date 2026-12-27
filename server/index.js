@@ -1,7 +1,8 @@
+import { text } from 'node:stream/consumers';
 import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createApp } from './app.js';
-import { openDatabase } from './db.js';
+import { initializeDesktop, openDatabase } from './db.js';
 
 if (process.platform !== 'win32') process.umask(0o077);
 async function serve() {
@@ -38,7 +39,10 @@ async function serve() {
   }
 }
 try {
-  if (process.argv[2] === '--initialize-default') {
+  if (process.argv[2] === '--create-database') {
+    const options = JSON.parse(await text(process.stdin));
+    initializeDesktop(process.argv[3], options.password);
+  } else if (process.argv[2] === '--initialize-default') {
     const directory = process.argv[3];
     if (!directory) throw new Error('Percorso del database predefinito mancante.');
     if (!existsSync(join(directory, 'studio.sqlite'))) openDatabase(directory).sqlite.close();

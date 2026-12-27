@@ -1,7 +1,7 @@
-import Database from 'better-sqlite3';
+import Database from 'better-sqlite3-multiple-ciphers';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
-import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { openSync, closeSync, readSync, existsSync, copyFileSync, constants, unlinkSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
@@ -66,7 +66,35 @@ export function backfillToothChanges(sqlite) {
   `);
 }
 
-export function openDatabase(directory, databaseFile) {
+
+export function needsKey(file) {
+  if (!existsSync(file)) return false;
+  const fd = openSync(file, 'r');
+  try {
+    const header = Buffer.alloc(16);
+    return readSync(fd, header) > 0 && header.toString() !== 'SQLite format 3\0';
+  } finally { closeSync(fd); }
+}
+
+// Publish only a fully initialized file. A concurrent creator must never be overwritten.
+export function initializeDesktop(file, password) {
+  if (typeof password !== 'string' || (password && (password.trim().length < 12 || password.length > 256))) {
+    throw new Error('Password non valida');
+  }
+  mkdirSync(dirname(file), { recursive: true });
+  const temp = file + '.' + randomUUID() + '.tmp';
+  try {
+    const { sqlite } = openDatabase(dirname(file), temp, password);
+    try {
+      sqlite.prepare('INSERT INTO users (id,password,created) VALUES (?,?,?)')
+        .run(randomUUID(), password ? 'file-key' : 'local-open', new Date().toISOString());
+      sqlite.pragma('wal_checkpoint(TRUNCATE)');
+    } finally { sqlite.close(); }
+    copyFileSync(temp, file, constants.COPYFILE_EXCL);
+  } finally { if (existsSync(temp)) unlinkSync(temp); }
+}
+
+export function openDatabase(directory, databaseFile, password) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const file = databaseFile ? resolve(databaseFile) : join(directory, 'studio.sqlite');
   if (databaseFile) mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
@@ -75,6 +103,12 @@ export function openDatabase(directory, databaseFile) {
   const files = readdirSync(migrations).sort();
   let current;
   try {
+    if (password) {
+      sqlite.pragma("cipher='sqlcipher'");
+      const key = Buffer.from(password);
+      try { sqlite.key(key); } finally { key.fill(0); }
+      sqlite.pragma('temp_store=MEMORY');
+    }
     current = sqlite.pragma('user_version', { simple: true });
     const tables = sqlite.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map(row => row.name);
     if (current > Number(files.at(-1).split('.')[0]) ||

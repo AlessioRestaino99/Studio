@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { readFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -200,3 +200,39 @@ test('inizializzazione da installer crea il database senza sovrascriverlo durant
     assert.equal(installed.prepare("SELECT value FROM app_settings WHERE id = 'studio'").get().value, '{"name":"Studio esistente"}');
   } finally { installed.close(); }
 });
+
+for (const encrypted of [true, false]) {
+  test('database desktop ' + (encrypted ? 'cifrato' : 'senza password'), async t => {
+    const directory = mkdtempSync(join(tmpdir(), 'studio-mode-'));
+    const file = join(directory, 'studio.sqlite');
+    const secret = "Città di prova ' 2026";
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const create = () => execFileSync(process.execPath, ['server/index.js', '--create-database', file],
+      { input: JSON.stringify({ password: encrypted ? secret : '' }), stdio: 'pipe' });
+    create();
+    assert.throws(create);
+    assert.equal(readFileSync(file).includes(Buffer.from('CREATE TABLE patients')), !encrypted);
+    const app = await createApp({ directory, staticFiles: false });
+    try {
+      const auth = await app.inject('/api/auth');
+      assert.equal(auth.json().authenticated, !encrypted);
+      let headers = {};
+      if (encrypted) {
+        assert.equal((await app.inject('/api/patients')).statusCode, 401);
+        const login = password => app.inject({ method: 'POST', url: '/api/auth/login', payload: { password } });
+        assert.equal((await login('password errata')).statusCode, 401);
+        const response = await login(secret);
+        assert.equal(response.statusCode, 200);
+        headers = { cookie: response.headers['set-cookie'].split(';')[0] };
+      }
+      const settings = () => app.inject({ url: '/api/settings', headers });
+      assert.equal((await settings()).json().accessMode, encrypted ? 'encrypted' : 'open');
+      const backup = await app.inject({ method: 'POST', url: '/api/backup', headers, payload: { password: backupPassword } });
+      assert.equal(backup.statusCode, 200);
+      const restore = await app.inject({ method: 'POST', url: '/api/backup/restore', headers,
+        payload: { password: backupPassword, confirmation: 'RIPRISTINA', data: backup.rawPayload.toString('base64') } });
+      assert.equal(restore.statusCode, 204, restore.body);
+      assert.equal((await settings()).statusCode, encrypted ? 401 : 200);
+    } finally { await app.close(); }
+  });
+}

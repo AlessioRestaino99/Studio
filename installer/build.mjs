@@ -9,16 +9,10 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const nsis = process.env.MAKENSIS || 'makensis';
 const nodeVersion = '22.23.5';
-const sqliteVersion = '12.11.1';
 const hashes = {
   node: '247e9693d316da9857e44990e5e11709f596f18112251b8026ec6eed80bdf38a',
-  sqlite: '927b34496e946dc7c9a45636a03a039df72f10191ccc4960b8616d1a9319e45b',
 };
 const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
-const lock = JSON.parse(await readFile(join(root, 'package-lock.json'), 'utf8'));
-const dependencies = lock.packages;
-const sqlitePackage = 'node_modules/better-sqlite3';
-if (dependencies[sqlitePackage].version !== sqliteVersion) throw new Error('Aggiorna il binario SQLite Windows e il relativo SHA-256.');
 const version = manifest.version;
 const temporary = await mkdtemp(join(tmpdir(), 'studio-win-'));
 const stage = join(temporary, 'stage');
@@ -38,10 +32,6 @@ async function copyPackage(name, files) {
   for (const file of files) await cp(join(root, 'node_modules', name, file), join(target, file), { recursive: true });
 }
 
-async function unpackArchive(archive, target, args = []) {
-  await mkdir(target, { recursive: true });
-  execFileSync('tar', ['-xzf', archive, '-C', target, ...args], { stdio: 'inherit' });
-}
 
 try {
   const app = join(stage, 'app');
@@ -55,24 +45,18 @@ try {
     entryPoints: [join(root, 'server/index.js')],
     outfile: join(app, 'index.mjs'),
     bundle: true, minify: true, platform: 'node', format: 'esm', target: 'node22',
-    external: ['better-sqlite3'],
+    alias: { 'better-sqlite3': 'better-sqlite3-multiple-ciphers' },
+    external: ['better-sqlite3-multiple-ciphers'],
     banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
     legalComments: 'eof',
   });
-  await Promise.all([
-    copyPackage('better-sqlite3', ['package.json', 'LICENSE', 'lib']),
-    copyPackage('bindings', ['package.json', 'LICENSE.md', 'bindings.js']),
-    copyPackage('file-uri-to-path', ['package.json', 'LICENSE', 'index.js']),
-  ]);
-  const nodeArchive = join(temporary, 'sqlite.tar.gz');
+  await copyPackage('better-sqlite3-multiple-ciphers', ['package.json', 'LICENSE', 'lib', 'prebuilds/win32-x64.node']);
   const licences = join(stage, 'licenze');
   await mkdir(licences);
   await Promise.all([
     fetchFile(`https://nodejs.org/dist/v${nodeVersion}/win-x64/node.exe`, join(stage, 'StudioServer.exe'), 'sha256', hashes.node),
-    fetchFile(`https://github.com/WiseLibs/better-sqlite3/releases/download/v${sqliteVersion}/better-sqlite3-v${sqliteVersion}-node-v127-win32-x64.tar.gz`, nodeArchive, 'sha256', hashes.sqlite),
     fetchFile(`https://raw.githubusercontent.com/nodejs/node/v${nodeVersion}/LICENSE`, join(licences, 'Node.js.txt')),
   ]);
-  await unpackArchive(nodeArchive, join(stage, sqlitePackage));
   const sources = ['fastify', 'drizzle-orm', 'zod', 'luxon', '@fastify/cookie', 'hash-wasm', '@fontsource/inter',
     'react', 'react-dom', 'react-hook-form', 'react-router', 'react-router-dom', 'date-fns', 'lucide-react',
     '@radix-ui/react-dialog', '@tanstack/react-query', 'class-variance-authority', 'tailwindcss'];
@@ -84,6 +68,12 @@ try {
     for (const file of (await readdir(location)).filter(name => /^licen[cs]e(?:\.|$)/i.test(name))) {
       await cp(join(location, file), join(licences, `${name.replaceAll('/', '-')}-${file}`));
     }
+  }
+  if (process.platform === 'win32') {
+    // Exercise the packaged runtime and native driver before shipping the installer.
+    execFileSync(join(stage, 'StudioServer.exe'), [join(app, 'index.mjs'), '--create-database', join(temporary, 'check.sqlite')], {
+      cwd: stage, input: JSON.stringify({ password: 'Test di installazione' }), windowsHide: true,
+    });
   }
   const prefix = process.platform === 'win32' ? '/' : '-';
   execFileSync(nsis, [`${prefix}DVERSION=${version}`, `${prefix}DSTAGE=${stage}`, `${prefix}DOUTPUT=${output}`, join(root, 'installer/Studio.nsi')], { stdio: 'inherit' });

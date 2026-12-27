@@ -30,8 +30,13 @@ export async function createApp({
 } = {}) {
   directory = resolve(directory);
   if (!Number.isFinite(sessionMinutes) || sessionMinutes < 1 || sessionMinutes > 1440) throw new Error('Timeout sessione non valido');
-  const store = schema.openDatabase(directory, databaseFile);
-  const { db } = store;
+  const file = resolve(databaseFile || resolve(directory, 'studio.sqlite'));
+  const encrypted = schema.needsKey(file);
+  let store = encrypted ? null : schema.openDatabase(directory, file);
+  let db = store?.db;
+  let failures = [];
+  const localUser = () => !encrypted && db.select().from(users).where(eq(users.password, 'local-open')).get();
+  const accessMode = () => encrypted ? 'encrypted' : localUser() ? 'open' : 'legacy';
   const app = Fastify({ bodyLimit: 2 * 1024 * 1024, logger: { level: 'error' } });
   await app.register(cookie);
   const config = () => JSON.parse(db.select().from(settings).where(eq(settings.id, 'studio')).get().value);
@@ -80,6 +85,16 @@ export async function createApp({
       if (origin && URL.parse(origin)?.host !== host) fail(403, 'Origine non autorizzata');
       if (!request.headers['content-type']?.startsWith('application/json')) fail(415, 'Richiesto JSON');
     }
+    if (!store) {
+      if (!['/api/auth', '/api/auth/login'].includes(request.url)) fail(401, 'Sblocca il database');
+      return;
+    }
+    const local = localUser();
+    if (local) {
+      if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.ip)) fail(403, 'Solo accesso locale');
+      request.userId = local.id;
+      return;
+    }
     const token = request.cookies.studio_session;
     if (token) {
       const session = db.select().from(sessions).where(and(eq(sessions.id, digest(token)), gt(sessions.expires, Date.now()))).get();
@@ -98,7 +113,8 @@ export async function createApp({
   });
   app.get('/studio-health', async (_request, reply) => reply.header('Cache-Control', 'no-store').send({ app: 'studio-odontoiatrico', ready: true }));
   app.get('/api/auth', async request => ({
-    setup: !db.select({ id: users.id }).from(users).get(),
+    ...(encrypted && { encrypted: true }),
+    setup: !encrypted && !db.select({ id: users.id }).from(users).get(),
     authenticated: Boolean(request.userId),
   }));
   app.post('/api/auth/setup', async (request, reply) => {
@@ -119,6 +135,30 @@ export async function createApp({
   });
   app.post('/api/auth/login', async (request, reply) => {
     const { password } = input.credentials.parse(request.body);
+    if (encrypted) {
+      if (!existsSync(file)) fail(404, 'Database non disponibile');
+      failures = failures.filter(time => Date.now() - time < 600000);
+      if (failures.length >= 8) fail(429, 'Troppi tentativi. Riprova tra qualche minuto.');
+      let unlocked;
+      try {
+        unlocked = schema.openDatabase(directory, file, password);
+      } catch {
+        failures.push(Date.now());
+        fail(401, 'Password errata o database non compatibile');
+      }
+      if (store) unlocked.sqlite.close();
+      else {
+        store = unlocked;
+        db = store.db;
+        db.delete(sessions).run();
+      }
+      failures = [];
+      const user = db.select().from(users).get();
+      newSession(user.id, reply);
+      log(user.id, 'auth.login');
+      return { authenticated: true };
+    }
+    if (localUser()) fail(409, 'Accesso locale già attivo');
     checkLoginLimit();
     loginRunning = true;
     try {
@@ -132,11 +172,13 @@ export async function createApp({
     } finally { loginRunning = false; }
   });
   app.post('/api/auth/logout', async (request, reply) => {
+    if (localUser()) return reply.code(204).send();
     db.delete(sessions).where(eq(sessions.id, digest(request.cookies.studio_session))).run();
     log(request.userId, 'auth.logout');
     return reply.clearCookie('studio_session', cookieOptions).code(204).send();
   });
   app.post('/api/auth/change', async (request, reply) => {
+    if (accessMode() !== 'legacy') fail(409, 'Modifica PIN non disponibile');
     const { current, replacement } = z.object({ current: input.accessSecret, replacement: input.accessSecret }).parse(request.body);
     checkLoginLimit();
     loginRunning = true;
@@ -307,14 +349,14 @@ export async function createApp({
       })),
     })) : [];
   }
-  const latestToothChange = store.sqlite.prepare(`
+  const latestToothChange = () => store.sqlite.prepare(`
     SELECT c.fdi, MAX(v.created) AS created
     FROM odontogram_versions v JOIN odontogram_tooth_changes c ON c.versionId = v.id
     WHERE v.odontogramId = (SELECT odontogramId FROM odontogram_versions WHERE id = ?) AND v.number <= ?
     GROUP BY c.fdi
   `);
   function chartDates(version) {
-    return version ? Object.fromEntries(latestToothChange.all(version.id, version.number).map(item => [item.fdi, item.created])) : {};
+    return version ? Object.fromEntries(latestToothChange().all(version.id, version.number).map(item => [item.fdi, item.created])) : {};
   }
   function changedTeeth(previous, next) {
     const fingerprint = tooth => JSON.stringify([tooth.comment, tooth.conditions.map(condition => JSON.stringify([
@@ -363,7 +405,7 @@ export async function createApp({
       return { version: revision, teeth: readChart(revision), history: [revision, ...history], toothDates: chartDates(revision) };
     });
   });
-  app.get('/api/settings', async () => ({ ...config(), desktop, databaseName: basename(store.file), automaticAvailable: Boolean(backupKey && backupKey.length >= 12) }));
+  app.get('/api/settings', async () => ({ ...config(), accessMode: accessMode(), desktop, databaseName: basename(store.file), automaticAvailable: Boolean(backupKey && backupKey.length >= 12) }));
   app.put('/api/settings', async request => {
     const value = input.settingsInput.parse(request.body);
     if (value.autoBackup && !(backupKey && backupKey.length >= 12)) fail(400, 'Configura STUDIO_BACKUP_KEY per abilitare i backup automatici');
@@ -371,7 +413,7 @@ export async function createApp({
       tx.update(settings).set({ value: JSON.stringify(value) }).where(eq(settings.id, 'studio')).run();
       log(request.userId, 'settings.update', null, tx);
     });
-    return { ...value, desktop, databaseName: basename(store.file), automaticAvailable: Boolean(backupKey && backupKey.length >= 12) };
+    return { ...value, accessMode: accessMode(), desktop, databaseName: basename(store.file), automaticAvailable: Boolean(backupKey && backupKey.length >= 12) };
   });
   app.post('/api/desktop/choose', async (_request, reply) => {
     if (!desktop) fail(404, 'Selettore desktop non disponibile');
@@ -405,7 +447,7 @@ export async function createApp({
   });
   let automaticJob;
   function runAutomaticBackup() {
-    if (backupRunning || !backupKey || backupKey.length < 12 || !config().autoBackup) return;
+    if (!store || backupRunning || !backupKey || backupKey.length < 12 || !config().autoBackup) return;
     backupRunning = true;
     automaticJob = autoBackup(store, directory, backupKey)
       .catch(() => app.log.error('Backup automatico non riuscito'))
@@ -413,7 +455,7 @@ export async function createApp({
   }
   const timer = setInterval(runAutomaticBackup, 60000).unref();
   app.addHook('onReady', async () => { runAutomaticBackup(); });
-  app.addHook('onClose', async () => { clearInterval(timer); await automaticJob; store.sqlite.close(); });
+  app.addHook('onClose', async () => { clearInterval(timer); await automaticJob; store?.sqlite.close(); });
   if (staticFiles && existsSync(resolve('dist/index.html'))) {
     const csp = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
     const index = reply => reply.header('Content-Security-Policy', csp).type('text/html').send(createReadStream(resolve('dist/index.html')));

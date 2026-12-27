@@ -51,8 +51,14 @@ Section "Studio"
   copy_files:
   SetOutPath "$INSTDIR"
   File /r "${STAGE}\*.*"
+  IfSilent silent_init interactive_init
+  interactive_init:
+  ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$INSTDIR\Avvia-Studio.ps1" -Install' $0
+  Goto check_init
+  silent_init:
   nsExec::ExecToLog /TIMEOUT=15000 '"$INSTDIR\StudioServer.exe" "$INSTDIR\app\index.mjs" --initialize-default "$LOCALAPPDATA\Studio\Dati"'
   Pop $0
+  check_init:
   StrCmp $0 "0" database_ready
     SetErrorLevel 1
     MessageBox MB_ICONSTOP "Impossibile inizializzare il database predefinito di Studio."

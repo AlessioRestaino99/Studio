@@ -23,7 +23,7 @@ const links = [
   ['/dashboard', 'Dashboard', LayoutDashboard], ['/agenda', 'Agenda', CalendarDays],
   ['/pazienti', 'Pazienti', Users], ['/impostazioni', 'Impostazioni', SettingsIcon],
 ] as const;
-function Login({ setup, authenticated }: { setup: boolean; authenticated: () => void }) {
+function Login({ setup, encrypted, authenticated }: { setup: boolean; encrypted?: boolean; authenticated: () => void }) {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const login = useMutation({
@@ -34,9 +34,9 @@ function Login({ setup, authenticated }: { setup: boolean; authenticated: () => 
   });
   return <main className="login-screen"><div className="login-card card stack">
     <div className="brand login-brand"><img src={studioLockup} alt="Studio" /><small>GESTIONALE ODONTOIATRICO</small></div>
-    <div><h1>{setup ? 'Configura Studio' : 'Accedi a Studio'}</h1><p className="muted">{setup ? 'Usa un PIN di 6 cifre o una password di almeno 12 caratteri.' : 'Inserisci il PIN o la password di questo database.'}</p></div>
+    <div><h1>{encrypted ? 'Sblocca il database' : setup ? 'Configura Studio' : 'Accedi a Studio'}</h1><p className="muted">{encrypted ? 'Inserisci la password di cifratura del database.' : setup ? 'Usa un PIN di 6 cifre o una password di almeno 12 caratteri.' : 'Inserisci il PIN o la password di questo database.'}</p></div>
     <form className="stack" onSubmit={event => { event.preventDefault(); login.mutate(); }}>
-      <Field label="PIN o password"><input autoFocus type="password" required maxLength={256} autoComplete={setup ? 'new-password' : 'current-password'} value={password} onChange={event => setPassword(event.target.value)} /></Field>
+      <Field label={encrypted ? "Password" : "PIN o password"}><input autoFocus type="password" required maxLength={256} autoComplete={setup ? 'new-password' : 'current-password'} value={password} onChange={event => setPassword(event.target.value)} /></Field>
       {setup && <Field label="Conferma PIN o password"><input type="password" required maxLength={256} autoComplete="new-password" value={confirm} onChange={event => setConfirm(event.target.value)} /></Field>}
       {login.error && <ErrorBox error={login.error} />}<Button type="submit" variant="primary" disabled={login.isPending}>{setup ? 'Configura e accedi' : 'Accedi'}</Button>
     </form>
@@ -84,7 +84,7 @@ function Workspace({ settings, signedOut }: { settings: Settings; signedOut: () 
         <span className="local-state" title="Applicazione locale"><span className="status-dot" /> <span>{online ? 'In locale' : 'In locale · offline'}</span></span>
         <Button variant="ghost" title="Cambia tema" aria-label="Cambia tema" onClick={() => theme.mutate()} disabled={theme.isPending}>{settings.theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}<span>{settings.theme === 'light' ? 'Tema scuro' : 'Tema chiaro'}</span></Button>
         <div className="operator"><span className="avatar">{settings.operator.slice(0, 2).toUpperCase()}</span><strong>{settings.operator}</strong></div>
-        <Button variant="ghost" aria-label="Esci" title="Esci" disabled={logout.isPending} onClick={() => logout.mutate()}><LogOut size={18} /><span>Esci</span></Button>
+        {settings.accessMode !== 'open' && <Button variant="ghost" aria-label="Esci" title="Esci" disabled={logout.isPending} onClick={() => logout.mutate()}><LogOut size={18} /><span>Esci</span></Button>}
       </div>
     </aside>
     <div className="workspace-body">
@@ -107,7 +107,7 @@ function Workspace({ settings, signedOut }: { settings: Settings; signedOut: () 
 }
 function App() {
   const cache = useQueryClient();
-  const auth = useQuery({ queryKey: ['auth'], queryFn: () => api<{ setup: boolean; authenticated: boolean }>('/auth') });
+  const auth = useQuery({ queryKey: ['auth'], queryFn: () => api<{ setup: boolean; encrypted?: boolean; authenticated: boolean }>('/auth') });
   const settings = useQuery({ queryKey: ['settings'], queryFn: () => api<Settings>('/settings'), enabled: Boolean(auth.data?.authenticated) });
   function signedOut() {
     cache.setQueryData(['auth'], { setup: false, authenticated: false });
@@ -120,7 +120,7 @@ function App() {
   }, [cache]);
   if (auth.error) return <ErrorBox error={auth.error} />;
   if (!auth.data) return <Loading />;
-  if (!auth.data.authenticated) return <Login setup={auth.data.setup} authenticated={() => cache.setQueryData(['auth'], { setup: false, authenticated: true })} />;
+  if (!auth.data.authenticated) return <Login encrypted={auth.data.encrypted} setup={auth.data.setup} authenticated={() => cache.setQueryData(['auth'], { setup: false, authenticated: true })} />;
   if (settings.error) return <ErrorBox error={settings.error} />;
   if (!settings.data) return <Loading />;
   return <Workspace settings={settings.data} signedOut={signedOut} />;

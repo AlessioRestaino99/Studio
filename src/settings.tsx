@@ -67,7 +67,7 @@ export function SettingsPage({ settings, restored }: { settings: Settings; resto
         await api('/backup/restore', 'POST', { password, confirmation: 'RIPRISTINA', data });
       }
     },
-    onSuccess: (_, operation) => { setPassword(''); if (operation === 'restore') { toast('Backup ripristinato. Accedi con la password del database ripristinato.'); restored(); } else toast('Backup cifrato esportato'); },
+    onSuccess: (_, operation) => { setPassword(''); if (operation === 'restore') { toast('Backup ripristinato.'); restored(); } else toast('Backup cifrato esportato'); },
   });
   async function saveType(name: string, type?: AppointmentType, archived = false) {
     try {
@@ -101,7 +101,7 @@ export function SettingsPage({ settings, restored }: { settings: Settings; resto
         {save.error && <ErrorBox error={save.error} />}<div><Button variant="primary" type="submit" disabled={save.isPending}><Save size={16} /> Salva impostazioni</Button></div>
       </form>
       <div className="stack">
-        <AccessSettings />
+        {settings.accessMode === 'legacy' ? <AccessSettings /> : <section className="card"><h2>Protezione del database</h2><p>{settings.accessMode === 'encrypted' ? 'File cifrato con password.' : 'Accesso locale senza password. Il file è in chiaro.'}</p></section>}
         <section className="card stack"><h2><HardDrive size={19} /> Backup ed esportazione dati</h2><p className="muted">Esporta una copia cifrata del database completo. Il ripristino sostituisce i dati e termina le sessioni attive.</p>
           <Field label="Password del backup (almeno 12 caratteri)"><input type="password" autoComplete="new-password" value={password} maxLength={256} onChange={event => setPassword(event.target.value)} /></Field>
           <Button disabled={password.length < 12 || backup.isPending} onClick={() => backup.mutate('export')}><Download size={16} /> Esporta dati cifrati</Button>
@@ -109,10 +109,10 @@ export function SettingsPage({ settings, restored }: { settings: Settings; resto
           <Button disabled={!file || password.length < 12 || backup.isPending} variant="danger" onClick={() => setConfirm(true)}>Ripristina backup</Button>
           {backup.error && <ErrorBox error={backup.error} />}
         </section>
-        <section className="card"><h2>Informazioni</h2><p>Studio · Gestionale odontoiatrico locale · Versione 1.4</p><p className="muted">Fuso orario: Europe/Rome. Database attivo: {settings.databaseName}.</p></section>
+        <section className="card"><h2>Informazioni</h2><p>Studio · Gestionale odontoiatrico locale · Versione 1.5</p><p className="muted">Fuso orario: Europe/Rome. Database attivo: {settings.databaseName}.</p></section>
       </div>
     </div>
     <section className="card stack settings-types"><h2>Tipologie di appuntamento</h2>{types.isPending && <Loading />}{types.error && <ErrorBox error={types.error} />}<TypeRow save={saveType} />{types.data?.map(type => <TypeRow key={`${type.id}:${type.name}:${type.archived}`} type={type} save={saveType} />)}</section>
-    {confirm && <Confirm title="Sostituire il database?" description="Tutti i dati attuali verranno sostituiti. Conserva prima una copia cifrata dei dati attuali." action="Ripristina database" onClose={() => setConfirm(false)} onConfirm={() => { setConfirm(false); backup.mutate('restore'); }} />}
+    {confirm && <Confirm title="Sostituire il database?" description={settings.accessMode === 'open' ? 'I dati attuali verranno sostituiti. I dati importati saranno leggibili senza password sul disco.' : 'Tutti i dati attuali verranno sostituiti. Conserva prima una copia cifrata dei dati attuali.'} action="Ripristina database" onClose={() => setConfirm(false)} onConfirm={() => { setConfirm(false); backup.mutate('restore'); }} />}
   </>;
 }
