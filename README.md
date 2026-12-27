@@ -26,9 +26,11 @@ Apri **http://127.0.0.1:3000**. Il database persiste nel volume `studio-data`. `
 
 ### Installer Windows
 
-Su **Windows 10 o 11 x64**, apri `Studio-Setup-1.5.2-x64.exe` e poi fai doppio clic sull'icona del sorriso **Studio** sul desktop. Lo stesso collegamento è disponibile nel menu Start. L'installer non richiede Node.js, npm o diritti di amministratore. Studio usa Microsoft Edge in modalità app o, se Edge non è disponibile, Google Chrome nella stessa modalità. La finestra ha un profilo separato e non mostra schede o barra degli indirizzi. Il collegamento **Arresta Studio** termina il server locale; chiudere la finestra non lo arresta.
+Su **Windows 10 o 11 x64**, apri `Studio-Setup-1.5.3-x64.exe` e poi fai doppio clic sull'icona del sorriso **Studio** sul desktop. Lo stesso collegamento è disponibile nel menu Start. L'installer non richiede Node.js, npm o diritti di amministratore. Studio usa Microsoft Edge in modalità app o, se Edge non è disponibile, Google Chrome nella stessa modalità. La finestra ha un profilo separato e non mostra schede o barra degli indirizzi. Il collegamento **Arresta Studio** termina il server locale; chiudere la finestra non lo arresta.
 
 L'installer crea il database predefinito in `%LOCALAPPDATA%\Studio\Dati\studio.sqlite` se non esiste. Durante la creazione scegli se cifrare il file. La cifratura (SQLCipher tramite SQLite3 Multiple Ciphers) è preselezionata e richiede una password di almeno 12 caratteri, da confermare e conservare separatamente. Se la disattivi, il file è in chiaro e l'accesso locale è immediato. Le installazioni silenziose mantengono la configurazione iniziale con PIN. Gli aggiornamenti preservano i database esistenti e le loro credenziali.
+
+**Accesso giornaliero.** Sul database cifrato la sessione dura fino alla mezzanotte di Roma, anche se chiudi e riapri la finestra. Chi usa lo stesso profilo Windows può quindi rientrare senza password. Prima di allontanarti premi **Esci** o blocca Windows. In **Impostazioni → PIN di accesso rapido** puoi configurare quattro cifre per rientrare dopo Esci nella stessa giornata. Dopo mezzanotte, un ripristino o un riavvio del server serve la password di cifratura. Il PIN non sostituisce la chiave del file.
 
 Su Windows Studio apre sempre il solo file `%LOCALAPPDATA%\Studio\Dati\studio.sqlite`. Se il file manca, l’avvio si interrompe senza creare un archivio vuoto. Gli altri file precedentemente collegati restano sul disco. Per trasferire dati usa la funzione di backup e ripristino. Il ripristino sostituisce i dati nel file unico.
 

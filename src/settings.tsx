@@ -5,6 +5,36 @@ import { Download, HardDrive, Save } from 'lucide-react';
 import { api, download, rome, type AppointmentType, type Settings } from './api';
 import { Button, Confirm, ErrorBox, Field, Loading, useToast } from './components/ui';
 
+function QuickPin() {
+  const [password, setPassword] = useState('');
+  const [pin, setPin] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const cache = useQueryClient();
+  const enabled = cache.getQueryData<{ pinAvailable?: boolean }>(['auth'])?.pinAvailable;
+  const toast = useToast();
+  const save = useMutation({
+    mutationFn: (remove: boolean) => {
+      if (!remove && pin !== confirm) throw new Error('I PIN non coincidono.');
+      return api('/auth/pin', 'POST', { password, pin: remove ? null : pin });
+    },
+    onSuccess: (_, remove) => {
+      setPassword(''); setPin(''); setConfirm('');
+      void cache.invalidateQueries({ queryKey: ['auth'] });
+      toast(remove ? 'PIN rimosso' : 'PIN salvato');
+    },
+  });
+  return <form className="card stack" onSubmit={event => { event.preventDefault(); save.mutate(false); }}>
+    <h2>PIN di accesso rapido</h2>
+    <p className="muted">Dopo il primo accesso con password, puoi usare il PIN se premi Esci. Chiudere la finestra mantiene l’accesso fino a mezzanotte. Arrestare Studio richiede di nuovo la password.</p>
+    <Field label="Password del database"><input type="password" autoComplete="current-password" required minLength={12} maxLength={256} value={password} onChange={event => setPassword(event.target.value)} /></Field>
+    <Field label="Nuovo PIN di 4 cifre"><input type="password" inputMode="numeric" pattern="[0-9]{4}" required maxLength={4} autoComplete="new-password" value={pin} onChange={event => setPin(event.target.value)} /></Field>
+    <Field label="Conferma PIN"><input type="password" inputMode="numeric" pattern="[0-9]{4}" required maxLength={4} autoComplete="new-password" value={confirm} onChange={event => setConfirm(event.target.value)} /></Field>
+    {save.error && <ErrorBox error={save.error} />}
+    <Button type="submit" disabled={save.isPending}>{enabled ? 'Aggiorna PIN' : 'Attiva PIN'}</Button>
+    {enabled && <Button type="button" disabled={save.isPending || password.length < 12} onClick={() => save.mutate(true)}>Rimuovi PIN</Button>}
+  </form>;
+}
+
 function AccessSettings() {
   const [current, setCurrent] = useState('');
   const [replacement, setReplacement] = useState('');
@@ -101,7 +131,7 @@ export function SettingsPage({ settings, restored }: { settings: Settings; resto
         {save.error && <ErrorBox error={save.error} />}<div><Button variant="primary" type="submit" disabled={save.isPending}><Save size={16} /> Salva impostazioni</Button></div>
       </form>
       <div className="stack">
-        {settings.accessMode === 'legacy' ? <AccessSettings /> : <section className="card"><h2>Protezione del database</h2><p>{settings.accessMode === 'encrypted' ? 'File cifrato con password.' : 'Accesso locale senza password. Il file è in chiaro.'}</p></section>}
+        {settings.accessMode === 'legacy' ? <AccessSettings /> : settings.accessMode === 'encrypted' ? <QuickPin /> : <section className="card"><h2>Protezione del database</h2><p>Accesso locale senza password. Il file è in chiaro.</p></section>}
         <section className="card stack"><h2><HardDrive size={19} /> Backup ed esportazione dati</h2><p className="muted">Esporta una copia cifrata del database completo. Il ripristino sostituisce i dati e termina le sessioni attive.</p>
           <Field label="Password del backup (almeno 12 caratteri)"><input type="password" autoComplete="new-password" value={password} maxLength={256} onChange={event => setPassword(event.target.value)} /></Field>
           <Button disabled={password.length < 12 || backup.isPending} onClick={() => backup.mutate('export')}><Download size={16} /> Esporta dati cifrati</Button>

@@ -23,7 +23,7 @@ const links = [
   ['/dashboard', 'Dashboard', LayoutDashboard], ['/agenda', 'Agenda', CalendarDays],
   ['/pazienti', 'Pazienti', Users], ['/impostazioni', 'Impostazioni', SettingsIcon],
 ] as const;
-function Login({ setup, encrypted, authenticated }: { setup: boolean; encrypted?: boolean; authenticated: () => void }) {
+function Login({ setup, encrypted, pinAvailable, authenticated }: { setup: boolean; encrypted?: boolean; pinAvailable?: boolean; unlockedUntil?: number; authenticated: () => void }) {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const login = useMutation({
@@ -34,9 +34,9 @@ function Login({ setup, encrypted, authenticated }: { setup: boolean; encrypted?
   });
   return <main className="login-screen"><div className="login-card card stack">
     <div className="brand login-brand"><img src={studioLockup} alt="Studio" /><small>GESTIONALE ODONTOIATRICO</small></div>
-    <div><h1>{encrypted ? 'Sblocca il database' : setup ? 'Configura Studio' : 'Accedi a Studio'}</h1><p className="muted">{encrypted ? 'Inserisci la password di cifratura del database.' : setup ? 'Usa un PIN di 6 cifre o una password di almeno 12 caratteri.' : 'Inserisci il PIN o la password di questo database.'}</p></div>
+    <div><h1>{encrypted ? 'Sblocca il database' : setup ? 'Configura Studio' : 'Accedi a Studio'}</h1><p className="muted">{pinAvailable ? 'Usa il PIN di 4 cifre o la password del database.' : encrypted ? 'Inserisci la password del database. L’accesso resta attivo fino a mezzanotte, salvo uscita o arresto di Studio.' : setup ? 'Usa un PIN di 6 cifre o una password di almeno 12 caratteri.' : 'Inserisci il PIN o la password di questo database.'}</p></div>
     <form className="stack" onSubmit={event => { event.preventDefault(); login.mutate(); }}>
-      <Field label={encrypted ? "Password" : "PIN o password"}><input autoFocus type="password" required maxLength={256} autoComplete={setup ? 'new-password' : 'current-password'} value={password} onChange={event => setPassword(event.target.value)} /></Field>
+      <Field label={pinAvailable ? "PIN o password" : encrypted ? "Password" : "PIN o password"}><input autoFocus type="password" required maxLength={256} autoComplete={setup ? 'new-password' : 'current-password'} value={password} onChange={event => setPassword(event.target.value)} /></Field>
       {setup && <Field label="Conferma PIN o password"><input type="password" required maxLength={256} autoComplete="new-password" value={confirm} onChange={event => setConfirm(event.target.value)} /></Field>}
       {login.error && <ErrorBox error={login.error} />}<Button type="submit" variant="primary" disabled={login.isPending}>{setup ? 'Configura e accedi' : 'Accedi'}</Button>
     </form>
@@ -105,7 +105,7 @@ function Workspace({ settings, signedOut }: { settings: Settings; signedOut: () 
 }
 function App() {
   const cache = useQueryClient();
-  const auth = useQuery({ queryKey: ['auth'], queryFn: () => api<{ setup: boolean; encrypted?: boolean; authenticated: boolean }>('/auth') });
+  const auth = useQuery({ queryKey: ['auth'], queryFn: () => api<{ setup: boolean; encrypted?: boolean; pinAvailable?: boolean; unlockedUntil?: number; authenticated: boolean }>('/auth') });
   const settings = useQuery({ queryKey: ['settings'], queryFn: () => api<Settings>('/settings'), enabled: Boolean(auth.data?.authenticated) });
   function signedOut() {
     cache.setQueryData(['auth'], { setup: false, authenticated: false });
@@ -116,9 +116,19 @@ function App() {
     window.addEventListener('studio-expired', signedOut);
     return () => window.removeEventListener('studio-expired', signedOut);
   }, [cache]);
+  const until = auth.data?.unlockedUntil;
+  useEffect(() => {
+    if (!until || until <= Date.now()) return;
+    const expire = () => {
+      if (Date.now() >= until) signedOut();
+    };
+    const timer = window.setTimeout(expire, until - Date.now() + 50);
+    window.addEventListener('focus', expire);
+    return () => { window.clearTimeout(timer); window.removeEventListener('focus', expire); };
+  }, [until, cache]);
   if (auth.error) return <ErrorBox error={auth.error} />;
   if (!auth.data) return <Loading />;
-  if (!auth.data.authenticated) return <Login encrypted={auth.data.encrypted} setup={auth.data.setup} authenticated={() => cache.setQueryData(['auth'], { setup: false, authenticated: true })} />;
+  if (!auth.data.authenticated) return <Login pinAvailable={auth.data.pinAvailable} encrypted={auth.data.encrypted} setup={auth.data.setup} authenticated={() => void auth.refetch()} />;
   if (settings.error) return <ErrorBox error={settings.error} />;
   if (!settings.data) return <Loading />;
   return <Workspace settings={settings.data} signedOut={signedOut} />;

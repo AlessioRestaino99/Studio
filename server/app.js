@@ -44,11 +44,35 @@ export async function createApp({
   const getAppointment = appointmentId => db.select().from(appointments).where(and(eq(appointments.id, appointmentId), isNull(appointments.deleted))).get() ?? fail(404, 'Appuntamento non trovato');
   const param = (request, key = 'id') => input.id.parse(request.params[key]);
   const cookieOptions = { httpOnly: true, secure, sameSite: 'strict', path: '/' };
+  const midnight = () => DateTime.now().setZone(zone).plus({ days: 1 }).startOf('day').toMillis();
+  let unlockedUntil = 0;
+  const pinHash = () => encrypted && db && Date.now() < unlockedUntil
+    ? db.select().from(settings).where(eq(settings.id, 'quick-pin')).get()?.value : undefined;
+  function unlockFile(password) {
+    if (!existsSync(file)) fail(404, 'Database non disponibile');
+    failures = failures.filter(time => Date.now() - time < 600000);
+    if (failures.length >= 8) fail(429, 'Troppi tentativi. Riprova tra qualche minuto.');
+    let unlocked;
+    try {
+      unlocked = schema.openDatabase(directory, file, password);
+    } catch {
+      failures.push(Date.now());
+      fail(401, 'Password errata o database non compatibile');
+    }
+    if (store) unlocked.sqlite.close();
+    else {
+      store = unlocked;
+      db = store.db;
+      db.delete(sessions).run();
+    }
+    failures = [];
+  }
   const newSession = (userId, reply) => {
     const token = randomBytes(32).toString('base64url');
     db.delete(sessions).where(lt(sessions.expires, Date.now())).run();
-    db.insert(sessions).values({ id: digest(token), userId, expires: Date.now() + sessionMinutes * 60000 }).run();
-    reply.setCookie('studio_session', token, cookieOptions);
+    const expires = encrypted ? unlockedUntil : Date.now() + sessionMinutes * 60000;
+    db.insert(sessions).values({ id: digest(token), userId, expires }).run();
+    reply.setCookie('studio_session', token, encrypted ? { ...cookieOptions, expires: new Date(expires) } : cookieOptions);
   };
   let loginRunning = false;
   let backupRunning = false;
@@ -97,7 +121,7 @@ export async function createApp({
       const session = db.select().from(sessions).where(and(eq(sessions.id, digest(token)), gt(sessions.expires, Date.now()))).get();
       if (session) {
         request.userId = session.userId;
-        db.update(sessions).set({ expires: Date.now() + sessionMinutes * 60000 }).where(eq(sessions.id, session.id)).run();
+        if (!encrypted) db.update(sessions).set({ expires: Date.now() + sessionMinutes * 60000 }).where(eq(sessions.id, session.id)).run();
       }
     }
     if (!request.userId && !['/api/auth', '/api/auth/setup', '/api/auth/login'].includes(request.url)) fail(401, 'Accedi per continuare');
@@ -110,7 +134,7 @@ export async function createApp({
   });
   app.get('/studio-health', async (_request, reply) => reply.header('Cache-Control', 'no-store').send({ app: 'studio-odontoiatrico', ready: true }));
   app.get('/api/auth', async request => ({
-    ...(encrypted && { encrypted: true }),
+    ...(encrypted && { encrypted: true, pinAvailable: Boolean(pinHash()), unlockedUntil }),
     setup: !encrypted && !db.select({ id: users.id }).from(users).get(),
     authenticated: Boolean(request.userId),
   }));
@@ -131,30 +155,27 @@ export async function createApp({
     } finally { loginRunning = false; }
   });
   app.post('/api/auth/login', async (request, reply) => {
-    const { password } = input.credentials.parse(request.body);
     if (encrypted) {
-      if (!existsSync(file)) fail(404, 'Database non disponibile');
-      failures = failures.filter(time => Date.now() - time < 600000);
-      if (failures.length >= 8) fail(429, 'Troppi tentativi. Riprova tra qualche minuto.');
-      let unlocked;
-      try {
-        unlocked = schema.openDatabase(directory, file, password);
-      } catch {
-        failures.push(Date.now());
-        fail(401, 'Password errata o database non compatibile');
+      const { password } = z.object({ password: z.string().max(256) }).parse(request.body);
+      if (/^\d{4}$/.test(password)) {
+        const hash = pinHash();
+        if (!hash) fail(401, 'Inserisci la password del database');
+        checkLoginLimit();
+        loginRunning = true;
+        try {
+          if (!await argon2Verify({ hash, password }) || pinHash() !== hash) badLogin();
+        } finally { loginRunning = false; }
+      } else {
+        unlockFile(z.string().min(12).parse(password));
+        unlockedUntil = midnight();
       }
-      if (store) unlocked.sqlite.close();
-      else {
-        store = unlocked;
-        db = store.db;
-        db.delete(sessions).run();
-      }
-      failures = [];
+      db.delete(loginAttempts).run();
       const user = db.select().from(users).get();
       newSession(user.id, reply);
       log(user.id, 'auth.login');
       return { authenticated: true };
     }
+    const { password } = input.credentials.parse(request.body);
     if (localUser()) fail(409, 'Accesso locale già attivo');
     checkLoginLimit();
     loginRunning = true;
@@ -166,6 +187,25 @@ export async function createApp({
       newSession(user.id, reply);
       log(user.id, 'auth.login');
       return { authenticated: true };
+    } finally { loginRunning = false; }
+  });
+  app.post('/api/auth/pin', async (request, reply) => {
+    if (!encrypted) fail(409, 'Richiesto un database cifrato');
+    if (loginRunning) fail(409, 'Accesso in corso');
+    const { password, pin } = z.object({
+      password: z.string().min(12).max(256), pin: z.string().regex(/^\d{4}$/).nullable(),
+    }).parse(request.body);
+    unlockFile(password);
+    loginRunning = true;
+    try {
+      const value = pin === null ? null : await hashSecret(pin);
+      if (Date.now() >= unlockedUntil) fail(401, 'Accedi di nuovo');
+      db.transaction(tx => {
+        tx.delete(settings).where(eq(settings.id, 'quick-pin')).run();
+        if (value) tx.insert(settings).values({ id: 'quick-pin', value }).run();
+        log(request.userId, value ? 'auth.pin.set' : 'auth.pin.remove', null, tx);
+      });
+      return reply.code(204).send();
     } finally { loginRunning = false; }
   });
   app.post('/api/auth/logout', async (request, reply) => {
@@ -426,6 +466,7 @@ export async function createApp({
     if (backupRunning || loginRunning) fail(409, 'Operazione in corso, riprova');
     try { restoreBackup(store, directory, password, Buffer.from(data, 'base64')); }
     catch { fail(400, 'Backup non valido, incompatibile o password errata'); }
+    unlockedUntil = 0;
     log(null, 'backup.restore');
     return reply.clearCookie('studio_session', cookieOptions).code(204).send();
   });

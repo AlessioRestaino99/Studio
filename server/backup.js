@@ -38,6 +38,7 @@ export function restoreBackup(store, directory, password, encrypted) {
     const tables = ['users', 'patients', 'patient_notes', 'appointment_types', 'appointments', 'odontograms', 'odontogram_versions', 'teeth', 'tooth_conditions', 'tooth_condition_surfaces', 'audit_logs', 'app_settings'];
     if (version >= 4) tables.push('odontogram_tooth_changes');
     const sqlite = store.sqlite;
+    const existingPin = sqlite.prepare("SELECT value FROM app_settings WHERE id = 'quick-pin'").get();
     const source = snapshot.prepare('SELECT password FROM users LIMIT 1').get()?.password;
     const destination = sqlite.prepare('SELECT password FROM users LIMIT 1').get()?.password;
     const special = value => ['file-key', 'local-open'].includes(value);
@@ -53,6 +54,9 @@ export function restoreBackup(store, directory, password, encrypted) {
         const insert = sqlite.prepare(`INSERT INTO ${table} VALUES (${rows.columns().map(() => '?').join(',')})`);
         for (const row of rows.iterate()) insert.run(...row);
       }
+      // A restore must not enable an access PIN from another installation.
+      sqlite.exec("DELETE FROM app_settings WHERE id = 'quick-pin'");
+      if (existingPin) sqlite.prepare("INSERT INTO app_settings VALUES ('quick-pin', ?)").run(existingPin.value);
       if (special(destination)) sqlite.prepare('UPDATE users SET password = ?').run(destination);
       if (version < 4) backfillToothChanges(sqlite);
       sqlite.exec('COMMIT');

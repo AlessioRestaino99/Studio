@@ -237,3 +237,40 @@ for (const encrypted of [true, false]) {
     } finally { await app.close(); }
   });
 }
+
+test('sessione fino alla mezzanotte italiana, PIN dopo Esci e password al nuovo giorno', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'studio-day-'));
+  execFileSync(process.execPath, ['server/index.js', '--create-database', join(directory, 'studio.sqlite')],
+    { input: JSON.stringify({ password }) });
+  const app = await createApp({ directory, staticFiles: false });
+  t.after(async () => { await app.close(); rmSync(directory, { recursive: true, force: true }); });
+  const start = Date.parse('2026-07-14T07:00:00Z');
+  t.mock.timers.enable({ apis: ['Date'], now: start });
+  let headers = {};
+  async function post(route, payload, expected) {
+    const response = await app.inject({ method: 'POST', url: '/api/auth/' + route, payload, headers });
+    assert.equal(response.statusCode, expected, response.body);
+    if (response.headers['set-cookie']) headers = { cookie: response.headers['set-cookie'].split(';')[0] };
+    return response;
+  }
+  const state = async () => (await app.inject({ url: '/api/auth', headers })).json();
+  const pin = '0123';
+  await post('login', { password: pin }, 401);
+  const login = await post('login', { password }, 200);
+  assert.match(login.headers['set-cookie'], /Expires=Tue, 14 Jul 2026 22:00:00 GMT/i);
+  await post('pin', { password, pin: '123' }, 400);
+  await post('pin', { password: 'password sbagliata', pin }, 401);
+  await post('pin', { password, pin }, 204);
+  t.mock.timers.setTime(start + 8 * 3600000);
+  assert.equal((await state()).authenticated, true);
+  await post('logout', {}, 204);
+  assert.equal((await state()).authenticated, false);
+  await post('login', { password: '1234' }, 401);
+  await post('login', { password: pin }, 200);
+  t.mock.timers.setTime(Date.parse('2026-07-14T22:00:00Z'));
+  assert.equal((await state()).authenticated, false);
+  await post('login', { password: pin }, 401);
+  await post('login', { password }, 200);
+  await post('pin', { password, pin: null }, 204);
+  assert.equal((await state()).pinAvailable, false);
+});
