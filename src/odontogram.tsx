@@ -1,3 +1,4 @@
+import * as Dialog from '@radix-ui/react-dialog';
 import { Anatomy } from './components/anatomy';
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -73,6 +74,8 @@ export function Odontogram({ patient }: { patient: Patient }) {
   const [undo, setUndo] = useState<Tooth[][]>([]);
   const [redo, setRedo] = useState<Tooth[][]>([]);
   const [selected, setSelected] = useState<number[]>([]);
+  const [detailOpen, setDetailOpen] = useState(false);
+  const noteRef = useRef<HTMLTextAreaElement>(null);
   const [multiple, setMultiple] = useState(false);
   const [editing, setEditing] = useState(true);
   const [dentition, setDentition] = useState('permanent');
@@ -156,11 +159,16 @@ export function Odontogram({ patient }: { patient: Patient }) {
     setLocalError(undefined);
   }
   function select(fdi: number) {
-    if (!multiple && focus === fdi) {
-      document.getElementById('tooth-detail')?.scrollIntoView({ block: 'nearest' });
-      return;
+    if (!multiple) {
+      if (detailOpen) flush();
+      setDetailOpen(true);
     }
     changeSelection(multiple ? selected.includes(fdi) ? selected.filter(n => n !== fdi) : [...selected, fdi] : [fdi]);
+  }
+  function closeDetail() {
+    if (!failed) flush();
+    setDetailOpen(false);
+    changeSelection([]);
   }
   function addCondition() {
     if (!selected.length) return;
@@ -233,7 +241,7 @@ export function Odontogram({ patient }: { patient: Patient }) {
       <span className="done"><Check size={14} /> Trattati · {count('performed')}</span>
       <span className="planned"><Clock size={14} /> Da eseguire · {count('planned')}</span>
       <span className="observed"><AlertCircle size={14} /> Osservati · {count('observed')}</span>
-      {focus && <button className="tooth-jump" type="button" onClick={() => document.getElementById('tooth-detail')?.scrollIntoView({ block: 'nearest' })}>Vai al dettaglio · {focus} ↓</button>}
+      {multiple && focus && <button className="tooth-jump" type="button" onClick={() => setDetailOpen(true)}>Apri dettaglio · {selected.length} selezionati</button>}
     </div>
     {failed && <div className="stack"><ErrorBox error={save.error} /><div className="inline">
       {conflict ? <Button onClick={() => setDiscard(true)}>Ricarica ultima revisione</Button> : <Button onClick={flush}>Riprova salvataggio</Button>}
@@ -273,19 +281,33 @@ export function Odontogram({ patient }: { patient: Patient }) {
         </div>
       </div>
       {!focus && <p className="chart-tip">Seleziona un dente per vedere le rilevazioni{editable && ' o aggiungere una condizione'}.</p>}
-      {focus && <aside id="tooth-detail" className="tooth-panel" aria-label="Dettaglio dente">
+      {focus && detailOpen && <Dialog.Root open onOpenChange={open => { if (!open) closeDetail(); }}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="overlay tooth-overlay" />
+          <Dialog.Content className="tooth-panel tooth-dialog" onOpenAutoFocus={event => {
+            if (noteRef.current) { event.preventDefault(); noteRef.current.focus(); }
+          }}>
         <div className="tooth-heading">
           <strong>{focus}</strong>
-          <div><h3>{toothName(focus)}</h3><small>{upper(focus) ? 'Superiore' : 'Inferiore'} · {[1,4,5,8].includes(Math.floor(focus / 10)) ? 'Destra' : 'Sinistra'} del paziente</small></div>
+          <div><Dialog.Title asChild><h3>Dente {focus} · {toothName(focus)}</h3></Dialog.Title><Dialog.Description asChild><small>{upper(focus) ? 'Superiore' : 'Inferiore'} · {[1,4,5,8].includes(Math.floor(focus / 10)) ? 'Destra' : 'Sinistra'} del paziente · {patient.firstName} {patient.lastName}</small></Dialog.Description></div>
           {selected.length > 1 && <b>Selezionati: {selected.join(', ')}</b>}
           <div className="inline">
             {!multiple && <>
               <Button aria-label="Dente precedente" title="Dente precedente" disabled={position <= 0} onClick={() => select(order[position - 1])}><ChevronLeft size={17} /></Button>
               <Button aria-label="Dente successivo" title="Dente successivo" disabled={position === order.length - 1} onClick={() => select(order[position + 1])}><ChevronRight size={17} /></Button>
             </>}
-            <Button variant="ghost" aria-label="Chiudi dettaglio" title="Chiudi dettaglio" onClick={() => changeSelection([])}><X size={18} /></Button>
+            <Button variant="ghost" aria-label="Chiudi dettaglio" title="Chiudi dettaglio" onClick={closeDetail}><X size={18} /></Button>
           </div>
         </div>
+        <div className="tooth-comment">
+          {editable ? <Field label={`Commento sul dente ${focus}`}><textarea key={focus} ref={noteRef} autoFocus rows={3} placeholder="Scrivi qui una nota…" maxLength={4000} value={focusedTooth?.comment ?? ''} onChange={event => updateComment(focus, event.target.value)} /></Field> :
+            <><h4>Commento sul dente {focus}</h4><p>{focusedTooth?.comment || 'Nessun commento'}</p></>}
+        </div>
+
+        {editable && <div className="note-feedback" role="status">
+          {failed ? <><ErrorBox error={save.error} />{!conflict && <Button onClick={flush}>Riprova salvataggio</Button>}</> :
+            draft || save.isPending ? 'Salvataggio in corso…' : <><Check size={15} /> {focusedTooth?.comment ? 'Nota salvata' : 'Salvataggio automatico attivo'}</>}
+        </div>}
         <div className="tooth-workspace">
           <div className="tooth-map">
             <h4>Superfici del {focus}</h4>
@@ -301,7 +323,7 @@ export function Odontogram({ patient }: { patient: Patient }) {
           <Field label="Data della rilevazione"><input type="date" value={condition.observed} onChange={event => setCondition(item => ({ ...item, observed: event.target.value }))} /></Field>
           <Field label="Note cliniche"><textarea rows={2} maxLength={4000} value={condition.notes} onChange={event => setCondition(item => ({ ...item, notes: event.target.value }))} /></Field>
           {localError && <p role="alert" className="error">{localError}</p>}
-          <small className="muted">Conferma la condizione per salvarla. Il commento sul dente si salva automaticamente.</small>
+          <small className="muted">Conferma la condizione per registrarla insieme alle sue note cliniche.</small>
           <Button variant="primary" onClick={addCondition}>{replace === undefined ? 'Aggiungi condizione' : 'Applica rettifica'}</Button>
           {replace !== undefined && <Button onClick={() => { setReplace(undefined); setCondition(blankCondition()); setLocalError(undefined); }}>Annulla rettifica</Button>}
         </div>}
@@ -313,16 +335,13 @@ export function Odontogram({ patient }: { patient: Patient }) {
           {editable && <div className="inline"><Button variant="ghost" onClick={() => { setReplace(index); setCondition(item); setLocalError(undefined); }}>Modifica</Button><Button variant="ghost" onClick={() => remove(index)}>Rimuovi</Button></div>}
         </div>) : <p className="muted">Non valutato</p>}</div>
 
-        <div className="stack tooth-comment">
-          {editable ? <Field label={`Commento sul dente ${focus}`}><textarea rows={2} maxLength={4000} value={focusedTooth?.comment ?? ''} onChange={event => updateComment(focus, event.target.value)} /></Field> :
-            <><h4>Commento sul dente {focus}</h4><p>{focusedTooth?.comment || 'Nessun commento'}</p></>}
-        </div>
-
-        <details><summary>Storico delle revisioni</summary>{latest.data?.history.length ? latest.data.history.map(item => <Button key={item.id} variant="ghost" onClick={() => setRevision(String(item.number))}>#{item.number} · {stamp(item.created)} · {item.author}</Button>) : <p className="muted">Nessuna revisione salvata.</p>}</details>
+        <details><summary>Storico delle revisioni</summary>{latest.data?.history.length ? latest.data.history.map(item => <Button key={item.id} variant="ghost" onClick={() => { closeDetail(); setRevision(String(item.number)); }}>#{item.number} · {stamp(item.created)} · {item.author}</Button>) : <p className="muted">Nessuna revisione salvata.</p>}</details>
 
           </div>
         </div>
-      </aside>}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>}
     </div>
     {discard && <Confirm title="Scartare le modifiche locali?" description="Le modifiche non registrate andranno perse. Le revisioni salvate resteranno disponibili." action="Scarta modifiche" onClose={() => setDiscard(false)} onConfirm={discardDraft} />}
   </section>;
