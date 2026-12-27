@@ -1,5 +1,5 @@
 import { Anatomy } from './components/anatomy';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useBlocker } from 'react-router-dom';
 import { AlertCircle, Check, ChevronLeft, ChevronRight, Clock, X, FileDown, MessageSquare, Minus, Plus, Redo2, RotateCcw, Undo2 } from 'lucide-react';
@@ -11,6 +11,19 @@ const surfaceNames: Record<string, string> = { M: 'Mesiale', D: 'Distale', O: 'O
 const permanent = [[18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28], [48,47,46,45,44,43,42,41,31,32,33,34,35,36,37,38]];
 const primary = [[55,54,53,52,51,61,62,63,64,65], [85,84,83,82,81,71,72,73,74,75]];
 const regions = ['M8 9L21 23L21 42L8 54Q2 33 8 9Z', 'M52 9Q58 33 52 54L39 42L39 23Z', 'M21 23H39V42H21Z', 'M8 9Q30 0 52 9L39 23H21Z', 'M8 54L21 42H39L52 54Q30 64 8 54Z'];
+// Ellipse in percentages of the arch width. Keep the labels upright as the teeth turn.
+function archPosition(column: number, length: number, top: boolean) {
+  const offset = column - (length - 1) / 2;
+  const angle = offset * (length === 16 ? 10.4 : 16) * Math.PI / 180;
+  const radius = length === 16 ? 39 : 30;
+  const depth = radius * 0.84 * (1 - Math.cos(angle));
+  const tilt = Math.atan(0.84 * Math.tan(angle)) * (top ? 1 : -1);
+  return {
+    left: (50 + radius * Math.sin(angle)) + '%',
+    [top ? 'top' : 'bottom']: (12 + depth) + 'cqw',
+    '--tilt': tilt + 'rad',
+  } as CSSProperties;
+}
 const conditionLabel = (key: string) => dentalConditions[key as keyof typeof dentalConditions]?.[0] ?? key;
 const phaseLabel = (key: string) => phases[key as keyof typeof phases] ?? key;
 
@@ -64,6 +77,7 @@ export function Odontogram({ patient }: { patient: Patient }) {
   const [editing, setEditing] = useState(true);
   const [dentition, setDentition] = useState('permanent');
   const [view, setView] = useState('anatomy');
+  const [curved, setCurved] = useState(true);
   const [zoom, setZoom] = useState(100);
   const [legend, setLegend] = useState(false);
   const [compare, setCompare] = useState(false);
@@ -191,6 +205,7 @@ export function Odontogram({ patient }: { patient: Patient }) {
     </div>
     <div className="filters chart-toolbar">
       <Field label="Dentizione"><select value={dentition} onChange={event => { setDentition(event.target.value); changeSelection([]); }}><option value="permanent">Permanente</option><option value="deciduous">Decidua</option><option value="mixed">Mista</option></select></Field>
+      <Field label="Disposizione"><select value={curved ? 'arch' : 'flat'} onChange={event => setCurved(event.target.value === 'arch')}><option value="arch">Ad arco</option><option value="flat">In linea</option></select></Field>
       <Field label="Vista"><select value={view} onChange={event => setView(event.target.value)}><option value="both">Anatomia e superfici</option><option value="anatomy">Anatomica</option><option value="surfaces">Superfici</option></select></Field>
       <Field label="Revisione"><select value={revision} onChange={event => { setRevision(event.target.value); changeSelection([]); }}><option value="">Attuale</option>{latest.data?.history.map(item => <option value={item.number} key={item.id}>#{item.number} · {stamp(item.created)} · {item.author}</option>)}</select></Field>
       <Field label="Modalità"><select value={editing ? 'edit' : 'read'} onChange={event => setEditing(event.target.value === 'edit')} disabled={Boolean(revision)}><option value="edit">Modifica</option><option value="read">Sola lettura</option></select></Field>
@@ -226,9 +241,9 @@ export function Odontogram({ patient }: { patient: Patient }) {
     </div></div>}{revision && previous.error && <ErrorBox error={previous.error} />}{revision && previous.isPending && <Loading />}
     <div className="chart-layout">
       <div className="chart-scroll">
-        <div className="chart-canvas" style={{ width: `${zoom}%` }}>
+        <div className={curved ? "chart-canvas curved" : "chart-canvas"} data-view={view} style={{ width: `${zoom}%`, '--arch-width': `${zoom * 8.6}px` } as CSSProperties}>
           <div className="chart-orientation"><span>Destra del paziente</span><strong>FDI · {patient.firstName} {patient.lastName}</strong><span>Sinistra del paziente</span></div>
-          {rows.map(row => <div key={row[0]} className={upper(row[0]) ? "arc" : "arc lower"}>
+          {rows.map(row => <div key={row[0]} data-size={row.length} className={upper(row[0]) ? "arc" : "arc lower"}>
             <p><b>Q{Math.floor(row[0] / 10)}</b>{upper(row[0]) ? 'Arcata superiore' : 'Arcata inferiore'} {dentition === 'mixed' ? row[0] < 50 ? '· permanente' : '· decidua' : ''}<b>Q{Math.floor(row[row.length - 1] / 10)}</b></p>
             <div className="teeth-row" style={{ gridTemplateColumns: `repeat(${row.length}, minmax(0, 1fr))` }}>
               {row.map((fdi, column) => {
@@ -241,7 +256,7 @@ export function Odontogram({ patient }: { patient: Patient }) {
                 const tone = observed ? 'observed' : planned ? 'planned' : done ? 'done' : undefined;
                 const hint = `${fdi} · ${toothName(fdi)} · ${items.map(item => `${conditionLabel(item.condition)} (${phaseLabel(item.phase)})`).join(', ') || 'Non valutato'}${tooth?.comment ? ' · Con commento' : ''}${updated ? ` · Ultima modifica ${stamp(updated)}` : ''}`;
                 const bridge = items.find(item => item.condition === 'bridge' && chart.find(tooth => tooth.fdi === row[column + 1])?.conditions.some(next => next.condition === 'bridge' && next.phase === item.phase));
-                return <div key={fdi} className={`tooth-cell ${column === row.length / 2 ? 'quadrant' : ''} ${bridge ? 'bridge' : ''} ${changes.includes(fdi) ? 'changed' : ''}`}>
+                return <div key={fdi} style={curved ? archPosition(column, row.length, upper(fdi)) : undefined} className={`tooth-cell ${column === row.length / 2 ? 'quadrant' : ''} ${bridge ? 'bridge' : ''} ${changes.includes(fdi) ? 'changed' : ''}`}>
                   <button type="button" className="tooth-button" data-selected={selected.includes(fdi)} data-tone={tone} aria-label={hint} aria-pressed={selected.includes(fdi)} title={hint} onClick={() => select(fdi)}>
                     <strong>{fdi}</strong>{view !== 'surfaces' && <Anatomy fdi={fdi} conditions={items} />}{view !== 'anatomy' && <SurfaceSvg fdi={fdi} conditions={items} />}
                     <span className="tooth-marks">

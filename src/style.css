@@ -321,7 +321,53 @@ td { font-size:13px; }
     .chart-heading { flex-wrap:wrap; }
   }
 }
+/* Mirror the two arches about the occlusal plane. */
+.curved .arc {
+  width:100%; max-width:var(--arch-width); margin:auto; position:relative;
+  container-type:inline-size; padding:0; border-top:0;
+}
+.curved .arc>p {
+  position:absolute; inset:0; display:flex; align-items:center; justify-content:space-between;
+  pointer-events:none; padding:0 3%; color:var(--muted); font-size:13px; font-weight:600;
+  margin:0; z-index:1; transform:translateY(17%);
+}
+.curved .lower>p { transform:translateY(-17%); }
+.curved .arc>p b { position:relative; top:-49%; font-size:12px; }
+.curved .lower>p b { top:49%; }
+.curved .teeth-row { display:block; position:relative; height:42cqw; }
+.curved [data-size="10"] .teeth-row { height:36cqw; }
+.curved .tooth-cell {
+  position:absolute; width:5.25%; height:15cqw; border-left:0;
+  transform:translate(-50%,-50%) rotate(var(--tilt));
+}
+.curved .lower .tooth-cell { transform:translate(-50%,50%) rotate(var(--tilt)); }
+.curved [data-size="10"] .tooth-cell { width:5.8%; }
+.curved .tooth-cell.quadrant:before { display:none; }
+.curved .tooth-button {
+  display:flex; flex-direction:column; justify-content:center; align-items:center;
+  gap:0; width:100%; height:100%; padding:0; background:transparent; border-radius:50px;
+}
+.curved .lower .tooth-button { flex-direction:column-reverse; }
+.curved .tooth-button:hover,.curved .tooth-button[data-selected=true] { background:var(--tint); }
+.curved .tooth-button strong,.curved .tooth-marks {
+  transform:rotate(calc(-1 * var(--tilt))); line-height:1; font-size:clamp(12px,1.8cqw,18px);
+}
+.curved .tooth-button strong { padding:0.65cqw; }
+.curved .tooth-button .tooth-anatomy,.curved .tooth-button .tooth-surfaces { width:100%; max-width:none; min-height:0; }
+.curved .tooth-surfaces text { transform-box:fill-box; transform-origin:center; transform:rotate(calc(-1 * var(--tilt))); }
+.curved .tooth-marks { flex:none; height:3cqw; width:4cqw; min-height:0; align-items:center; gap:0; }
+.curved .tooth-marks svg { max-width:1.9cqw; max-height:1.6cqw; }
+.curved .tooth-cell.bridge:after { left:85%; width:55%; right:auto; }
+.curved[data-view="both"] .tooth-cell { height:19cqw; }
+.curved .tooth-button[data-selected=true] strong { color:var(--accent); background:transparent; }
+.curved .tooth-button[data-selected=true] { box-shadow:inset 0 0 0 2px var(--accent); }
+.curved .tooth-button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.curved .tooth-button .tooth-surfaces { max-width:4.7cqw; }
+.curved .chart-orientation { border-bottom:1px solid var(--border); }
+.curved .arc:not(.lower) + .lower { border-top:1px dashed var(--border); }
 @media print {
+  .curved .arc { max-width:100%; }
+  .curved .tooth-button strong { font-size:1.7cqw; }
   .tooth-anatomy { print-color-adjust:exact; }
   .chart-tip,.tooth-jump { display:none; }
   .sidebar,.app-header,.tabs,.patient-hero,.odontogram .section-title .button,.chart-toolbar,.tooth-panel,.toast { display:none !important; }

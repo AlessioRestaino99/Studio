@@ -108,7 +108,27 @@ try {
   await page.getByLabel('Dentizione', { exact: true }).selectOption('mixed');
   assert.equal(await anatomy.count(), 52);
   assert.equal(await anatomy.evaluateAll(nodes => new Set(nodes.map(node => node.querySelector('linearGradient')?.id)).size), 52);
+  const layout = page.getByLabel('Disposizione', { exact: true });
+  const view = page.getByLabel('Vista', { exact: true });
+  for (const mode of ['both', 'surfaces', 'anatomy']) {
+    await view.selectOption(mode);
+    const rows = page.locator('.teeth-row');
+    for (const row of await rows.all()) {
+      await row.evaluate(element => element.scrollIntoView({ block: 'center' }));
+      assert.ok(await row.locator('.tooth-button').evaluateAll(buttons => buttons.every(button => {
+        const box = button.getBoundingClientRect();
+        return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('button') === button;
+      })), 'Centri dei denti selezionabili in ' + mode);
+    }
+  }
   await page.getByLabel('Dentizione', { exact: true }).selectOption('permanent');
+  const heights = () => page.locator('.teeth-row').first().locator('.tooth-button').evaluateAll(buttons =>
+    buttons.map(button => button.getBoundingClientRect().y));
+  const curved = await heights();
+  assert.ok(curved[0] > curved[7] && curved[15] > curved[8]);
+  await layout.selectOption('flat');
+  assert.equal(new Set(await heights()).size, 1);
+  await layout.selectOption('arch');
   const patientUrl = page.url();
   await page.getByRole('button', { name: 'Appuntamenti', exact: true }).click();
   const completedVisits = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Storico appuntamenti effettuati' }) });
@@ -140,6 +160,7 @@ try {
     await chart.screenshot({ path: 'release/odontogramma.png', style });
     await page.setViewportSize({ width: 1038, height: 820 });
     await chart.screenshot({ path: 'release/odontogramma-compatto.png', style });
+    await chart.locator('.chart-canvas').screenshot({ path: 'release/arcate.png', style });
     await page.setViewportSize({ width: 1440, height: 1000 });
   }
   const firstStored = Promise.withResolvers();
