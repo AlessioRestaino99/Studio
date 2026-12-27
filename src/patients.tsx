@@ -67,6 +67,7 @@ function Notes({ patient }: { patient: Patient }) {
 const tabs = ['Panoramica', 'Appuntamenti', 'Commenti'];
 export function PatientDetails({ open, appointment }: { open: OpenPatient; appointment: OpenAppointment }) {
   const { id } = useParams();
+  const [expanded, setExpanded] = useState(false);
   const [tab, setTab] = useState('Panoramica');
   const query = useQuery({ queryKey: ['patient', id], queryFn: () => api<Patient & { appointments: Parameters<typeof AppointmentList>[0]['items'] }>(`/patients/${id}`) });
   if (query.isPending) return <Loading />;
@@ -75,20 +76,28 @@ export function PatientDetails({ open, appointment }: { open: OpenPatient; appoi
   const completed = patient.appointments.filter(item => item.status === 'completed').reverse();
   const remaining = patient.appointments.filter(item => item.status !== 'completed');
   return <>
-    <div className="card patient-hero">
-      <Avatar patient={patient} /><div className="patient-identity">
-        <h1>{patient.firstName} {patient.lastName}</h1><small>{[patient.fictional && 'Dati fittizi', patient.birthDate && `${age(patient.birthDate)} anni`, patient.phone, patient.email].filter(Boolean).join(' · ') || 'Recapiti non registrati'}</small></div>
+    <div className="card patient-hero" data-overview={tab === 'Panoramica'}>
+      <Avatar patient={patient} />
+      <div className="patient-identity">
+        <h1>{patient.firstName} {patient.lastName}</h1>
+        <small>{[patient.fictional && 'Dati fittizi', patient.birthDate && date(patient.birthDate), patient.birthDate && age(patient.birthDate) + ' anni'].filter(Boolean).join(' · ')}</small>
+      </div>
+      <button className="patient-toggle" aria-expanded={expanded} aria-controls="patient-info" onClick={() => setExpanded(!expanded)}>
+        <ChevronRight size={14} /> Anagrafica completa
+      </button>
+      <nav className="tabs" aria-label="Sezioni scheda paziente">{tabs.map(name => <Button key={name} variant="ghost" aria-current={tab === name ? 'page' : undefined} onClick={() => setTab(name)}>{name}</Button>)}</nav>
       <div className="hero-actions"><Badge status={patient.status} /><Button onClick={() => open(patient)}>Modifica paziente</Button><Button variant="primary" disabled={patient.status === 'archived'} onClick={() => appointment(undefined, patient)}><Plus size={16} /> Nuovo appuntamento</Button></div>
-      <div className="hero-visits"><span>Ultima visita <b>{date(patient.lastVisit)}</b></span><span>Prossimo appuntamento <b>{patient.nextVisit ? stamp(patient.nextVisit) : '—'}</b></span></div>
-    </div>
-    <nav className="tabs" aria-label="Sezioni scheda paziente">{tabs.map(name => <Button key={name} variant="ghost" aria-current={tab === name ? 'page' : undefined} onClick={() => setTab(name)}>{name}</Button>)}</nav>
-    <div hidden={tab !== 'Panoramica'} className="patient-overview">
-      <Suspense fallback={<Loading />}><Odontogram key={patient.id} patient={patient} /></Suspense>
-      <details className="card patient-details"><summary>Informazioni anagrafiche</summary><dl className="details-grid">{[
+      <div className="patient-details" id="patient-info" hidden={!expanded}>
+        <dl className="details-grid">{[
         ['Data di nascita', date(patient.birthDate)], ['Sesso', patient.sex], ['Codice fiscale', patient.taxCode],
         ['Telefono', patient.phone], ['E-mail', patient.email], ['Indirizzo', [patient.address, patient.postalCode, patient.city, patient.province].filter(Boolean).join(', ')],
+        ['Ultima visita', date(patient.lastVisit)], ['Prossimo appuntamento', patient.nextVisit ? stamp(patient.nextVisit) : '—'],
         ['Note generali', patient.notes], ['Registrazione', date(patient.created)], ['Codice paziente', patient.id],
-      ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}</dl></details>
+      ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}</dl>
+      </div>
+    </div>
+    <div hidden={tab !== 'Panoramica'} className="patient-overview">
+      <Suspense fallback={<Loading />}><Odontogram key={patient.id} patient={patient} /></Suspense>
     </div>
     {tab === 'Appuntamenti' && <div className="stack">
       <section className="card"><div className="section-title"><h2>Storico appuntamenti effettuati</h2><span className="muted">{completed.length} completati</span></div><AppointmentList items={completed} open={appointment} dates /></section>

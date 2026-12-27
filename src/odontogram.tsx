@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useBlocker } from 'react-router-dom';
 import { AlertCircle, Check, ChevronLeft, ChevronRight, Clock, X, FileDown, MessageSquare, Minus, Plus, Redo2, RotateCcw, Undo2 } from 'lucide-react';
 import { dentalConditions, incompatibleConditions, phases, toothName, toothSurfaces, upper } from '../shared/domain.js';
-import { ApiError, api, rome, stamp, type Chart, type Condition, type Patient, type Tooth } from './api';
+import { ApiError, api, date, rome, stamp, type Chart, type Condition, type Patient, type Tooth } from './api';
 import { Button, Confirm, ErrorBox, Field, Loading } from './components/ui';
 
 const surfaceNames: Record<string, string> = { M: 'Mesiale', D: 'Distale', O: 'Occlusale', I: 'Incisale', V: 'Vestibolare', P: 'Palatale', L: 'Linguale' };
@@ -60,6 +60,36 @@ function modifiedTeeth(a: Tooth[], b: Tooth[]) {
 }
 const blankCondition = (): Condition => ({ condition: 'decay', phase: 'observed', notes: '', observed: rome().toFormat('yyyy-MM-dd'), surfaces: [] });
 type Draft = { base: number; teeth: Tooth[] };
+
+function PerformedTreatments({ teeth, revision, onOpen }: {
+  teeth: Tooth[]; revision: string; onOpen: (fdi: number) => void;
+}) {
+  const entries = teeth.flatMap(tooth => tooth.conditions
+    .filter(item => item.phase === 'performed')
+    .map(item => ({ fdi: tooth.fdi, item })))
+    .sort((a, b) => a.fdi - b.fdi || b.item.observed.localeCompare(a.item.observed));
+  const total = new Set(entries.map(entry => entry.fdi)).size;
+  return <section className="card treatments" aria-labelledby="performed-title">
+    <div className="treatment-heading">
+      <h2 id="performed-title">Interventi eseguiti per dente <span>{entries.length}</span></h2>
+      <small>{revision && 'Revisione ' + revision + ' · '}{total === 1 ? '1 dente trattato' : total + ' denti trattati'}</small>
+    </div>
+    {!entries.length ? <p className="muted">Nessun intervento registrato come effettuato.</p> :
+      <div className="table-scroll"><table aria-labelledby="performed-title">
+        <thead><tr><th>Dente</th><th>Intervento</th><th>Data</th><th>Superfici</th><th>Note cliniche</th><th aria-label="Dettaglio" /></tr></thead>
+        <tbody>{entries.map(({ fdi, item }, index) => (
+          <tr key={index} onClick={() => onOpen(fdi)}>
+            <td><button type="button" aria-label={`Apri dente ${fdi} · ${conditionLabel(item.condition)}`}><b>{fdi}</b>{toothName(fdi)}</button></td>
+            <td><Check size={15} />{conditionLabel(item.condition)}</td>
+            <td>{date(item.observed)}</td>
+            <td>{item.surfaces.map(id => surfaceNames[id] ?? id).join(', ') || '—'}</td>
+            <td>{item.notes || '—'}</td>
+            <td><ChevronRight size={16} /></td>
+          </tr>
+        ))}</tbody>
+      </table></div>}
+  </section>;
+}
 
 export function Odontogram({ patient }: { patient: Patient }) {
   const cache = useQueryClient();
@@ -207,7 +237,8 @@ export function Odontogram({ patient }: { patient: Patient }) {
     setLocalError(undefined);
     setCondition(item => ({ ...item, surfaces: item.surfaces.includes(surface) ? item.surfaces.filter(value => value !== surface) : [...item.surfaces, surface] }));
   }
-  return <section className="card odontogram">
+  return <>
+  <section className="card odontogram">
     <div className="section-title chart-heading"><div><h2>Odontogramma</h2><small>{current?.version ? `Revisione ${current.version.number} · ${stamp(current.version.created)}` : 'Nessuna valutazione registrata'}</small></div>
       <div className="inline"><span className="chart-save-state" role="status">{failed ? 'Modifiche non salvate' : draft ? 'Salvataggio automatico…' : current?.version ? 'Odontogramma aggiornato' : 'Salvataggio automatico attivo'}</span><Button onClick={() => window.print()} title="Apri la stampa e scegli Salva come PDF"><FileDown size={16} /> Esporta PDF</Button></div>
     </div>
@@ -249,7 +280,7 @@ export function Odontogram({ patient }: { patient: Patient }) {
     </div></div>}{revision && previous.error && <ErrorBox error={previous.error} />}{revision && previous.isPending && <Loading />}
     <div className="chart-layout">
       <div className="chart-scroll">
-        <div className={curved ? "chart-canvas curved" : "chart-canvas"} data-view={view} style={{ width: `${zoom}%`, '--arch-width': `${zoom * 8.6}px` } as CSSProperties}>
+        <div className={curved ? "chart-canvas curved" : "chart-canvas"} data-view={view} style={{ width: `${zoom}%`, '--arch-width': `${zoom * 7.1}px` } as CSSProperties}>
           <div className="chart-orientation"><span>Destra del paziente</span><strong>FDI · {patient.firstName} {patient.lastName}</strong><span>Sinistra del paziente</span></div>
           {rows.map(row => <div key={row[0]} data-size={row.length} className={upper(row[0]) ? "arc" : "arc lower"}>
             <p><b>Q{Math.floor(row[0] / 10)}</b>{upper(row[0]) ? 'Arcata superiore' : 'Arcata inferiore'} {dentition === 'mixed' ? row[0] < 50 ? '· permanente' : '· decidua' : ''}<b>Q{Math.floor(row[row.length - 1] / 10)}</b></p>
@@ -344,5 +375,12 @@ export function Odontogram({ patient }: { patient: Patient }) {
       </Dialog.Root>}
     </div>
     {discard && <Confirm title="Scartare le modifiche locali?" description="Le modifiche non registrate andranno perse. Le revisioni salvate resteranno disponibili." action="Scarta modifiche" onClose={() => setDiscard(false)} onConfirm={discardDraft} />}
-  </section>;
+  </section>
+  {current && (!revision || !previous.isError) ? <PerformedTreatments teeth={chart} revision={revision} onOpen={fdi => {
+    if (!order.includes(fdi)) setDentition(fdi >= 50 ? 'deciduous' : 'permanent');
+    setMultiple(false);
+    changeSelection([fdi]);
+    setDetailOpen(true);
+  }} /> : null}
+  </>;
 }

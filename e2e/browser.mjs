@@ -43,7 +43,11 @@ try {
   await page.getByText('Modifiche salvate', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Chiudi scheda', exact: true }).click();
   await page.reload();
+  const info = page.getByRole('button', { name: 'Anagrafica completa' });
+  await info.click();
   await page.getByText('0123456789').first().waitFor();
+  await info.click();
+  await page.getByText('Nessun intervento registrato come effettuato.').waitFor();
   await page.getByRole('button', { name: 'Nuovo appuntamento', exact: true }).last().click();
   await page.getByLabel('Ora di inizio').fill('10:00');
   await page.getByLabel('Ora di fine').fill('10:30');
@@ -163,6 +167,11 @@ try {
   const treated = page.getByRole('button', { name: /^16 · Primo molare · Otturazione \(Effettuato\)/ });
   assert.equal(await treated.getAttribute('data-tone'), 'done');
   if (process.env.STUDIO_PREVIEW) {
+    await page.getByRole('button', { name: 'Cambia tema' }).click();
+    await page.locator('html[data-theme="dark"]').waitFor();
+    await page.setViewportSize({ width: 1536, height: 1010 });
+    await page.evaluate(() => window.scrollTo(0,0));
+    await page.screenshot({path:'release/scheda-paziente.png', fullPage:true});
     const chart = page.locator('.odontogram');
     const style = '.app-header,.toast { visibility:hidden !important; }';
     await chart.screenshot({ path: 'release/odontogramma.png', style });
@@ -171,7 +180,11 @@ try {
     await chart.locator('.chart-canvas').screenshot({ path: 'release/arcate.png', style });
     await page.setViewportSize({ width: 1440, height: 1000 });
   }
-  await treated.click();
+  const treatments = page.getByRole('table', { name: /Interventi eseguiti per dente/ });
+  assert.equal(await treatments.locator('tbody tr').count(), 1);
+  await treatments.getByText('Occlusale').waitFor();
+  await treatments.getByRole('button', { name: 'Apri dente 16 · Otturazione' }).click();
+  await dialog.getByRole('heading', { name: /Dente 16/ }).waitFor();
   const firstStored = Promise.withResolvers();
   const release = Promise.withResolvers();
   let intercepted = false;

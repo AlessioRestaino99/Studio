@@ -122,21 +122,49 @@ th .button { padding-inline:0; color:inherit; }
 td { font-size:13px; }
 .row-menu summary { color:var(--accent); }
 .pagination { display:flex; justify-content:flex-end; align-items:center; gap:8px; padding-top:12px; color:var(--muted); }
-.patient-hero { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; padding:11px 14px; }
-.patient-hero>.avatar { width:39px; height:39px; font-size:15px; }
-.patient-identity { min-width:0; }
-.patient-identity h1 { font-size:clamp(20px,2.1vw,27px); }
-.patient-identity small { overflow-wrap:anywhere; }
-.hero-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-left:auto; }
-.hero-visits { width:100%; display:flex; gap:15px; padding-left:51px; color:var(--muted); font-size:11px; }
-.hero-visits b { color:var(--text); margin-left:4px; }
-.tabs { display:flex; overflow:auto; gap:8px; margin:14px 0; }
+.patient-hero { display:flex; align-items:center; flex-wrap:wrap; gap:8px 14px; padding:11px 16px; margin-bottom:12px; background:color-mix(in srgb,var(--surface) 92%,var(--accent)); }
+.patient-hero[data-overview=true] { border-radius:12px 12px 0 0; margin-bottom:0; }
+.patient-identity { min-width:0; overflow-wrap:anywhere; }
+.patient-identity h1 { font-size:18px; letter-spacing:-.02em; }
+.patient-identity small { font-size:11px; }
+.patient-toggle,.treatments td button { display:inline-flex; align-items:center; gap:6px; }
+.patient-toggle { color:var(--accent); font-size:12px; font-weight:600; padding:6px 0; }
+.patient-toggle[aria-expanded=true] svg { transform:rotate(90deg); }
+.hero-actions,.tabs { display:flex; align-items:center; gap:5px; flex-wrap:wrap; }
+.hero-actions { margin-left:auto; }
+.patient-hero .button { font-size:12px; min-height:32px; padding:5px 9px; }
+.tabs { padding-left:12px; border-left:1px solid var(--border); }
 .tabs [aria-current=page] { background:var(--tint); color:var(--accent); }
-.patient-overview { display:grid; gap:10px; }
+.patient-overview { display:grid; gap:12px; }
 .patient-overview[hidden] { display:none; }
-.patient-details { padding:10px 14px; }
-.patient-details summary { font-weight:600; }
-.patient-details .details-grid { margin-top:10px; }
+.patient-overview .odontogram { border-radius:0 0 12px 12px; border-top:0; padding:14px 16px; }
+.patient-details { flex-basis:100%; min-width:0; padding:10px 0; border-top:1px solid var(--border); }
+.patient-details .details-grid { grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr)); font-size:13px; }
+.treatments { padding:0; overflow:hidden; }
+.treatment-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; padding:11px 16px; gap:6px; }
+.treatment-heading span,.treatments td b { color:var(--accent); background:var(--tint); padding:3px 8px; border-radius:7px; font-size:12px; }
+.treatment-heading span { border-radius:20px; }
+.treatments p { padding:0 16px 14px; }
+.treatments th,.treatments td { padding:7px 16px; }
+.treatments th { font-weight:500; background:var(--bg); border-top:1px solid var(--border); }
+.treatments tbody tr { cursor:pointer; }
+.treatments tbody tr:is(:hover,:focus-within) { background:var(--hover); }
+.treatments tbody tr:last-child td { border-bottom:0; }
+.treatments td:first-child { width:20%; }
+.treatments td:nth-child(2) { font-weight:600; width:21%; }
+.treatments td:nth-child(2) svg { display:inline; margin-right:7px; color:var(--phase-tone,#16a34a); }
+.treatments td:nth-child(n+3) { color:var(--muted); }
+.treatments td:nth-child(5) { min-width:160px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.treatments td:last-child { color:var(--accent); width:36px; }
+@media screen {
+  .patient-overview .chart-heading { margin-bottom:6px; }
+  .patient-overview .chart-phase-legend { margin:8px 0; }
+  .patient-overview .chart-orientation { padding:6px 3px; }
+  .patient-overview .chart-tip { display:none; }
+  .patient-overview .chart-toolbar { margin-bottom:5px; }
+  .main-content:has(.patient-hero) { padding-top:14px; }
+}
+@media print { .treatments { display:none; } }
 .details-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 .details-grid dt { color:var(--muted); }
 .details-grid dd,.note p,.condition-row p { white-space:pre-wrap; overflow-wrap:anywhere; }
@@ -255,7 +283,6 @@ td { font-size:13px; }
   .page-title { align-items:start; flex-direction:column; }
   .patient-hero { padding:10px; }
   .hero-actions { margin-left:0; }
-  .hero-visits { flex-wrap:wrap; gap:3px 8px; padding-left:0; }
 }
 @media screen {
   .odontogram { container-type:inline-size; }
