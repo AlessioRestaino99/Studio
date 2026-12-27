@@ -102,6 +102,13 @@ try {
   await page.getByRole('textbox', { name: 'Cerca in anagrafica' }).fill('Fittizia');
   await page.getByRole('link', { name: /Fittizia Ada/ }).click();
   await page.getByRole('heading', { name: 'Odontogramma', exact: true }).waitFor();
+  const anatomy = page.locator('.teeth-row .tooth-anatomy');
+  assert.equal(await anatomy.count(), 32);
+  assert.equal(await anatomy.evaluateAll(nodes => new Set(nodes.map(node => node.getAttribute('data-kind'))).size), 8);
+  await page.getByLabel('Dentizione', { exact: true }).selectOption('mixed');
+  assert.equal(await anatomy.count(), 52);
+  assert.equal(await anatomy.evaluateAll(nodes => new Set(nodes.map(node => node.querySelector('linearGradient')?.id)).size), 52);
+  await page.getByLabel('Dentizione', { exact: true }).selectOption('permanent');
   const patientUrl = page.url();
   await page.getByRole('button', { name: 'Appuntamenti', exact: true }).click();
   const completedVisits = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Storico appuntamenti effettuati' }) });

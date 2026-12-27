@@ -283,7 +283,9 @@ td { font-size:13px; }
   .tooth-button strong { font-size:13px; font-variant-numeric:tabular-nums; border-radius:6px; padding:2px 5px; }
   .tooth-button[data-selected=true] { box-shadow:inset 0 0 0 2px var(--accent); }
   .tooth-button[data-selected=true] strong,.tooth-heading>strong { background:#0f766e; color:white; }
-  .tooth-button .tooth-anatomy { max-width:54px; }
+  .tooth-button .tooth-anatomy { max-width:56px; }
+  .tooth-map .tooth-anatomy { max-width:89px; }
+  .tooth-map .tooth-preview { align-items:center; }
   .lower .tooth-button { display:flex; flex-direction:column-reverse; align-items:center; justify-content:space-between; }
   .chart-tip { text-align:center; font-size:13px; color:var(--muted); padding:14px 0 0; }
   .tooth-panel { width:100%; padding:0; margin-top:14px; border-radius:14px; overflow:hidden; }
@@ -320,6 +322,7 @@ td { font-size:13px; }
   }
 }
 @media print {
+  .tooth-anatomy { print-color-adjust:exact; }
   .chart-tip,.tooth-jump { display:none; }
   .sidebar,.app-header,.tabs,.patient-hero,.odontogram .section-title .button,.chart-toolbar,.tooth-panel,.toast { display:none !important; }
   .workspace-body { margin:0; }

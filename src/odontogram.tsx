@@ -1,3 +1,4 @@
+import { Anatomy } from './components/anatomy';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useBlocker } from 'react-router-dom';
@@ -9,39 +10,10 @@ import { Button, Confirm, ErrorBox, Field, Loading } from './components/ui';
 const surfaceNames: Record<string, string> = { M: 'Mesiale', D: 'Distale', O: 'Occlusale', I: 'Incisale', V: 'Vestibolare', P: 'Palatale', L: 'Linguale' };
 const permanent = [[18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28], [48,47,46,45,44,43,42,41,31,32,33,34,35,36,37,38]];
 const primary = [[55,54,53,52,51,61,62,63,64,65], [85,84,83,82,81,71,72,73,74,75]];
-const crowns = {
-  incisor: 'M12 47 Q12 34 21 28 Q30 23 39 28 Q48 34 48 47 L45 60 Q30 64 15 60Z',
-  canine: 'M12 45 Q14 30 25 27 Q34 23 44 31 Q49 42 46 49 L32 64 Q29 67 25 62Z',
-  premolar: 'M9 43 Q10 29 22 27 Q29 26 33 29 Q44 22 50 36 Q53 46 47 53 Q43 64 33 57 Q22 64 16 54Z',
-  molar: 'M6 38 Q8 25 21 27 Q29 22 36 27 Q48 23 53 33 Q58 44 50 50 Q48 61 38 59 Q29 64 21 59 Q11 61 9 50 Q4 47 6 38Z',
-};
-const roots = {
-  incisor: 'M17 34 Q19 21 25 9 Q30 -1 34 7 Q39 21 43 34Z',
-  canine: 'M16 34 Q22 17 26 5 Q30 -3 34 5 Q38 16 44 34Z',
-  premolar: 'M12 34 Q15 18 20 7 Q24 1 27 9 L30 19 L34 9 Q39 1 42 10 L47 34Z',
-  molar: 'M9 36 Q9 18 14 8 Q19 2 22 11 L26 22 L31 8 Q35 2 38 10 L40 19 L45 8 Q50 1 52 12 L51 36Z',
-};
 const regions = ['M8 9L21 23L21 42L8 54Q2 33 8 9Z', 'M52 9Q58 33 52 54L39 42L39 23Z', 'M21 23H39V42H21Z', 'M8 9Q30 0 52 9L39 23H21Z', 'M8 54L21 42H39L52 54Q30 64 8 54Z'];
 const conditionLabel = (key: string) => dentalConditions[key as keyof typeof dentalConditions]?.[0] ?? key;
 const phaseLabel = (key: string) => phases[key as keyof typeof phases] ?? key;
 
-function Anatomy({ fdi, conditions }: { fdi: number; conditions: Condition[] }) {
-  const index = fdi % 10;
-  const kind = index <= 2 ? 'incisor' : index === 3 ? 'canine' : index <= 5 && fdi < 50 ? 'premolar' : 'molar';
-  const has = (key: string) => conditions.some(item => item.condition === key && item.phase !== 'planned');
-  const absent = ['missing','extracted','impacted','unerupted'].some(has);
-  return <svg viewBox="0 0 60 69" className="tooth-anatomy" aria-hidden="true">
-    <g transform={upper(fdi) ? '' : 'translate(0 69) scale(1 -1)'} strokeWidth="1.5" strokeLinejoin="round">
-      {has('implant') ? <g stroke="#475569" fill="none"><path d="M25 29L27 5H33L35 29Z" /><path d="M24 25L36 22M25 19L35 16M26 13L34 10" /></g> :
-        <path d={roots[kind]} fill={has('root') ? '#fbbf24' : 'var(--tooth-root)'} stroke="#94a3b8" strokeDasharray={absent ? '3 3' : undefined} />}
-      <path data-crown d={crowns[kind]} fill={has('crown') ? '#c4b5fd' : absent ? 'none' : 'var(--tooth-crown)'} stroke={has('crown') ? '#7c3aed' : '#8293a5'} strokeDasharray={absent ? '3 3' : undefined} />
-      {!absent && <path d="M15 42Q30 34 46 42" stroke="#94a3b8" opacity=".45" fill="none" />}
-      {has('rootCanal') && <path d={kind === 'molar' ? 'M15 11L24 36H42L48 10M33 35L34 10' : 'M29 9L30 44'} stroke="#be185d" fill="none" strokeWidth="2" />}
-      {has('fracture') && <path d="M26 31L33 38L25 44L35 53L30 60" fill="none" stroke="#b45309" strokeWidth="2" />}
-      {conditions.some(item => item.condition === 'extraction') && <path d="M11 20L49 57M49 20L11 57" stroke="#dc2626" strokeWidth="3" strokeDasharray="5 2" />}
-    </g>
-  </svg>;
-}
 function SurfaceSvg({ fdi, conditions, selected = [], toggle }: { fdi: number; conditions: Condition[]; selected?: string[]; toggle?: (surface: string) => void }) {
   const names = toothSurfaces(fdi);
   if ([1, 4, 5, 8].includes(Math.floor(fdi / 10))) [names[0], names[1]] = [names[1], names[0]];
